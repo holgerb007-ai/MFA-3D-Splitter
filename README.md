@@ -5,7 +5,7 @@
 > fit. The changes are proposed to the original in
 > [pull request 2](https://github.com/MohammadFakhreddin/MFA-3D-Splitter/pull/2).
 >
-> **[Download for Windows and Debian 12](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases/latest)**
+> **[Download for Windows and Debian 12](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases)**
 
 **Turn a color-painted 3D model into solid single-color pieces you can print separately and put back together.**
 
@@ -59,7 +59,7 @@ Doing that split by hand is tedious: paint only exists on the surface, so you ha
 ## Install
 
 Ready-made programs for Windows and Debian 12 are on the
-[releases page](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases/latest). They need nothing but a graphics
+[releases page](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases). They need nothing but a graphics
 driver with Vulkan support. The Windows files are not signed, so Windows may show a warning about an unknown publisher.
 
 To build from source, you need:
