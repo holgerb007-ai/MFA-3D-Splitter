@@ -1,5 +1,12 @@
 # MFA 3D Splitter
 
+> **Unofficial fork** of [MohammadFakhreddin/MFA-3D-Splitter](https://github.com/MohammadFakhreddin/MFA-3D-Splitter)
+> with optional clearance between the parts, square pegs with matching pockets, and warnings when something does not
+> fit. The changes are proposed to the original in
+> [pull request 2](https://github.com/MohammadFakhreddin/MFA-3D-Splitter/pull/2).
+>
+> **[Download for Windows and Debian 12](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases/latest)**
+
 **Turn a color-painted 3D model into solid single-color pieces you can print separately and put back together.**
 
 ![A painted model is split into solid color pieces, which are then pulled apart](docs/images/split-demo.gif)
@@ -51,7 +58,11 @@ Doing that split by hand is tedious: paint only exists on the surface, so you ha
 
 ## Install
 
-There are no prebuilt binaries yet; build from source. You need:
+Ready-made programs for Windows and Debian 12 are on the
+[releases page](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases/latest). They need nothing but a graphics
+driver with Vulkan support. The Windows files are not signed, so Windows may show a warning about an unknown publisher.
+
+To build from source, you need:
 
 - [CMake](https://cmake.org/) 3.20 or newer, and [Ninja](https://ninja-build.org/) (or another CMake generator)
 - A C17 / C++20 compiler. Tested with MinGW-w64 GCC 13 on Windows 11 and GCC 13 on Linux. MSVC and macOS should work
@@ -66,7 +77,7 @@ There are no prebuilt binaries yet; build from source. You need:
 The fastest build, with the fewest dependencies (lib3mf, expat, Manifold):
 
 ```sh
-git clone https://github.com/MohammadFakhreddin/MFA-3D-Splitter.git
+git clone https://github.com/holgerb007-ai/MFA-3D-Splitter.git
 cd MFA-3D-Splitter
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMFA_BUILD_GUI=OFF
 cmake --build build
@@ -139,7 +150,7 @@ The split is a static library, `MfaSplit`, so you can add this repository to you
 git submodule:
 
 ```sh
-git submodule add https://github.com/MohammadFakhreddin/MFA-3D-Splitter.git external/MFA-3D-Splitter
+git submodule add https://github.com/holgerb007-ai/MFA-3D-Splitter.git external/MFA-3D-Splitter
 ```
 
 ```cmake
