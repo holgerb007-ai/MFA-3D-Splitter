@@ -196,6 +196,7 @@ namespace mfa::split
             PaintedMesh painted{};
             if (!load_painted_mesh(utf8.c_str(), &painted))
             {
+                report.paintError = painted.error ? painted.error : "unknown error";
                 free_painted_mesh(&painted);
                 return false;
             }
@@ -220,6 +221,7 @@ namespace mfa::split
                 const auto slot = DominantSlot(tree);
                 colors[index] = {painted.rgb[slot][0], painted.rgb[slot][1], painted.rgb[slot][2]};
             }
+            report.unknownPaintTriangles = painted.unknown_triangles;
             free_painted_mesh(&painted);
 
             report.source = "Bambu/Orca paint";

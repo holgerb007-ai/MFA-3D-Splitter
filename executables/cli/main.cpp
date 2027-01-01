@@ -262,6 +262,20 @@ namespace
             std::cout << "  " << result.colorInput.mergedOverLimit << " least-used colors merged into their nearest to "
                       << "stay within the color limit\n";
         }
+        if (result.colorInput.unknownPaintTriangles)
+        {
+            std::cout << "  warning: " << result.colorInput.unknownPaintTriangles
+                      << " triangles have unreadable paint or a filament the project lacks; they get the base color\n";
+        }
+        if (!result.colorInput.paintError.empty() && result.palette.size() < 2)
+        {
+            std::cout << "  warning: the slicer paint could not be read: " << result.colorInput.paintError << '\n';
+        }
+        else if (result.palette.size() < 2)
+        {
+            std::cout << "  warning: only one color was found, so there is nothing to split. Paint the model in Bambu "
+                         "Studio or OrcaSlicer, save the project as 3MF and use that file.\n";
+        }
         if (result.colorInput.uncoloredTriangles)
         {
             std::cout << "  uncolored triangles (gray): " << result.colorInput.uncoloredTriangles << '\n';

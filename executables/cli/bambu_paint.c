@@ -12,8 +12,7 @@
 
 enum
 {
-    MAX_PAINT = 4096,
-    PAINT_BUCKETS = 2 * MAX_PAINT
+    MAX_PAINT_CODE = 1 << 20 // characters in one triangle's paint; real ones have a few thousand at most
 };
 
 typedef struct
@@ -27,6 +26,7 @@ typedef struct
     size_t position;
     const PaintedMesh *mesh;
     PaintTree *tree;
+    bool unknown_slot;
 } Decoder;
 
 static int hex_digit(char ch)
@@ -63,13 +63,18 @@ static bool decode_branch(Decoder *decoder, const Point2 vertices[3], unsigned d
             do
             {
                 digit = next_digit(decoder);
-                if (digit < 0 || (slot += (unsigned)digit) >= decoder->mesh->palette_size)
+                if (digit < 0)
                     return false;
+                slot += (unsigned)digit;
             }
             while (digit == 15);
         }
         if (slot >= decoder->mesh->palette_size)
-            return false;
+        {
+            // Paint of a filament that was removed from the project later.
+            decoder->unknown_slot = true;
+            slot = 0;
+        }
         PaintLeaf *leaf = &decoder->tree->leaves[decoder->tree->leaf_count++];
         for (int i = 0; i < 3; ++i)
             memcpy(leaf->uv[i], vertices[i].uv, sizeof(vertices[i].uv));
@@ -101,7 +106,7 @@ static bool decode_branch(Decoder *decoder, const Point2 vertices[3], unsigned d
     return true;
 }
 
-static bool decode_paint(const char *code, const PaintedMesh *mesh, PaintTree *tree)
+static bool decode_paint(const char *code, const PaintedMesh *mesh, PaintTree *tree, bool *unknown_slot)
 {
     if (!code[0])
     {
@@ -109,16 +114,23 @@ static bool decode_paint(const char *code, const PaintedMesh *mesh, PaintTree *t
         return true;
     }
     size_t length = strlen(code);
-    if (length > 512 || !(tree->leaves = malloc(length * sizeof(*tree->leaves))))
+    if (length > MAX_PAINT_CODE || !(tree->leaves = malloc(length * sizeof(*tree->leaves))))
         return false;
-    Decoder decoder = {code, length, mesh, tree};
+    Decoder decoder = {code, length, mesh, tree, false};
     const Point2 root[3] = {{{0, 0}}, {{1, 0}}, {{0, 1}}};
     if (!decode_branch(&decoder, root, 0) || decoder.position != 0)
         return false;
+    *unknown_slot = decoder.unknown_slot;
     uint8_t slot = tree->leaves[0].slot;
     for (size_t i = 1; i < tree->leaf_count; ++i)
         if (tree->leaves[i].slot != slot)
+        {
+            // A model can have hundreds of thousands of trees: keep only what is used.
+            PaintLeaf *leaves = realloc(tree->leaves, tree->leaf_count * sizeof(*leaves));
+            if (leaves)
+                tree->leaves = leaves;
             return true;
+        }
     free(tree->leaves);
     tree->leaves = NULL;
     tree->leaf_count = 0;
@@ -329,33 +341,88 @@ typedef struct
     bool selected;
     const char *error;
     size_t triangle;
-    char *keys[MAX_PAINT];
-    uint16_t buckets[PAINT_BUCKETS];
+    char **keys;       // per tree: its paint code
+    bool *unknown;     // per tree: not (fully) readable
+    uint32_t *buckets; // hash table of tree index + 1, twice as large as the tree capacity
 } PaintXml;
 
-static bool get_paint_id(PaintXml *state, const char *code, uint16_t *id)
+static uint32_t hash_code(const char *code)
 {
     uint32_t hash = 2166136261u;
     for (const unsigned char *ch = (const unsigned char *)code; *ch; ++ch)
         hash = (hash ^ *ch) * 16777619u;
-    size_t pos = hash % PAINT_BUCKETS;
+    return hash;
+}
+
+// Doubles the room for distinct paint codes.
+static bool grow_paint(PaintXml *state)
+{
+    PaintedMesh *mesh = state->mesh;
+    size_t capacity = mesh->tree_capacity ? 2 * mesh->tree_capacity : 4096;
+    if (capacity > UINT32_MAX / 2)
+        return false;
+    PaintTree *trees = realloc(mesh->trees, capacity * sizeof(*trees));
+    if (trees)
+        mesh->trees = trees;
+    char **keys = realloc(state->keys, capacity * sizeof(*keys));
+    if (keys)
+        state->keys = keys;
+    bool *unknown = realloc(state->unknown, capacity * sizeof(*unknown));
+    if (unknown)
+        state->unknown = unknown;
+    uint32_t *buckets = calloc(2 * capacity, sizeof(*buckets));
+    if (!trees || !keys || !unknown || !buckets)
+    {
+        free(buckets);
+        return false;
+    }
+    for (size_t i = 0; i < mesh->tree_count; ++i)
+    {
+        size_t pos = hash_code(keys[i]) % (2 * capacity);
+        while (buckets[pos])
+            pos = (pos + 1) % (2 * capacity);
+        buckets[pos] = (uint32_t)(i + 1);
+    }
+    free(state->buckets);
+    state->buckets = buckets;
+    mesh->tree_capacity = capacity;
+    return true;
+}
+
+static bool get_paint_id(PaintXml *state, const char *code, uint32_t *id)
+{
+    PaintedMesh *mesh = state->mesh;
+    if (mesh->tree_count == mesh->tree_capacity && !grow_paint(state))
+        return false;
+    size_t bucket_count = 2 * mesh->tree_capacity;
+    size_t pos = hash_code(code) % bucket_count;
     while (state->buckets[pos])
     {
-        *id = (uint16_t)(state->buckets[pos] - 1);
+        *id = state->buckets[pos] - 1;
         if (strcmp(state->keys[*id], code) == 0)
             return true;
-        pos = (pos + 1) % PAINT_BUCKETS;
+        pos = (pos + 1) % bucket_count;
     }
-    if (state->mesh->tree_count == MAX_PAINT || strlen(code) > 512)
-        return false;
-    *id = (uint16_t)state->mesh->tree_count++;
     size_t length = strlen(code) + 1;
-    state->keys[*id] = malloc(length);
-    if (!state->keys[*id])
+    char *key = malloc(length);
+    if (!key)
         return false;
-    memcpy(state->keys[*id], code, length);
-    state->buckets[pos] = (uint16_t)(*id + 1);
-    return decode_paint(code, state->mesh, &state->mesh->trees[*id]);
+    memcpy(key, code, length);
+    *id = (uint32_t)mesh->tree_count++;
+    state->keys[*id] = key;
+    state->buckets[pos] = *id + 1;
+    PaintTree *tree = &mesh->trees[*id];
+    memset(tree, 0, sizeof(*tree));
+    state->unknown[*id] = false;
+    if (!decode_paint(code, mesh, tree, &state->unknown[*id]))
+    {
+        // One unreadable triangle must not cost the colors of all the others.
+        free(tree->leaves);
+        memset(tree, 0, sizeof(*tree));
+        tree->flat_slot = mesh->base_slot;
+        state->unknown[*id] = true;
+    }
+    return true;
 }
 
 static void XMLCALL paint_start(void *data, const char *name, const char **attrs)
@@ -382,8 +449,11 @@ static void XMLCALL paint_start(void *data, const char *name, const char **attrs
             return;
         }
     }
-    if (!get_paint_id(s, attribute(attrs, "paint_color"), &s->mesh->paint_ids[s->triangle++]))
-        s->error = "Invalid or unsupported Bambu paint tree";
+    uint32_t *id = &s->mesh->paint_ids[s->triangle++];
+    if (!get_paint_id(s, attribute(attrs, "paint_color"), id))
+        s->error = "Not enough memory for the paint";
+    else if (s->unknown[*id])
+        ++s->mesh->unknown_triangles;
 }
 
 static void XMLCALL paint_end(void *data, const char *name)
@@ -443,6 +513,7 @@ bool load_painted_mesh(const char *path, PaintedMesh *mesh)
         if (result != 0)                                                                                               \
         {                                                                                                              \
             fprintf(stderr, "Color slices: %s failed (lib3mf error %d)\n", #call, (int)result);                        \
+            mesh->error = "The 3MF could not be read";                                                                 \
             goto done;                                                                                                 \
         }                                                                                                              \
     }                                                                                                                  \
@@ -524,8 +595,7 @@ bool load_painted_mesh(const char *path, PaintedMesh *mesh)
     mesh->vertices = malloc((size_t)vertices * sizeof(*mesh->vertices));
     mesh->triangles = malloc((size_t)triangles * sizeof(*mesh->triangles));
     mesh->paint_ids = malloc((size_t)triangles * sizeof(*mesh->paint_ids));
-    mesh->trees = calloc(MAX_PAINT, sizeof(*mesh->trees));
-    if (!points || !mesh->vertices || !mesh->triangles || !mesh->paint_ids || !mesh->trees)
+    if (!points || !mesh->vertices || !mesh->triangles || !mesh->paint_ids)
     {
         error = "Not enough memory for the painted mesh";
         goto done;
@@ -562,15 +632,21 @@ bool load_painted_mesh(const char *path, PaintedMesh *mesh)
         paint.triangle == mesh->triangle_count;
     for (size_t i = 0; i < mesh->tree_count; ++i)
         free(paint.keys[i]);
+    free(paint.keys);
+    free(paint.unknown);
+    free(paint.buckets);
     if (!ok)
         error = paint.error ? paint.error : "Could not match the painted mesh XML";
     goto done;
 
 single_mesh:
-    error = "The prototype expects one valid placed mesh";
+    error = "Painted projects can only have one object made of one part on the plates";
 done:
     if (error)
+    {
+        mesh->error = error;
         fprintf(stderr, "Color slices: %s\n", error);
+    }
     if (archive)
         zip_discard(archive);
     free(points);

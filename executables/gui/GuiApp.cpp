@@ -977,7 +977,27 @@ void GuiApp::PollLoad()
                   .loadSeconds = seconds,
                   .isSplitResult = false,
               });
-    SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
+    if (mesh.colorProblem.empty() == false)
+    {
+        MFA_LOG_WARN("Colors of %s: %s", path.c_str(), mesh.colorProblem.c_str());
+    }
+    if (_splitSourcePath.empty() == false && mesh.colorCount < 2)
+    {
+        SetStatus(mesh.colorProblem.empty()
+                      ? std::string("This file has ") + (mesh.colorCount == 0 ? "no colors" : "only one color") +
+                          ", so there is nothing to split. Paint the model in Bambu Studio or OrcaSlicer, save the "
+                          "project as 3MF and open that file."
+                      : "The colors could not be read: " + mesh.colorProblem + ".",
+                  "error");
+    }
+    else if (mesh.colorProblem.empty() == false)
+    {
+        SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ". " + mesh.colorProblem, "");
+    }
+    else
+    {
+        SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
+    }
 }
 
 //======================================================================================================================

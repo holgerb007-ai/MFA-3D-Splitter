@@ -29,9 +29,11 @@ typedef struct
     size_t vertex_count;
     sLib3MFTriangle *triangles;
     size_t triangle_count;
-    uint16_t *paint_ids;
+    uint32_t *paint_ids;
     PaintTree *trees;
-    size_t tree_count;
+    size_t tree_count, tree_capacity;
+    size_t unknown_triangles; // painted with a filament the project lacks, or unreadable: shown in the base filament
+    const char *error;        // why loading failed, in words for the user
     uint8_t rgb[256][3];
     unsigned palette_size;
     uint8_t base_slot;
