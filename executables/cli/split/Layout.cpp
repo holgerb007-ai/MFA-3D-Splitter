@@ -1,10 +1,12 @@
 #include "Layout.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <numeric>
+#include <string_view>
 #include <unordered_map>
 
 namespace mfa::split
@@ -504,6 +506,20 @@ namespace mfa::split
             return static_cast<std::size_t>(value > rounded ? rounded + 1 : (std::max)(rounded, 1.0));
         }
 
+        // A bed corner like "330x320". Not sscanf or strtod: they take the "0x320" of a left corner for a hexadecimal
+        // number, and expect a decimal comma in some locales.
+        bool ParsePoint(std::string_view text, double &x, double &y)
+        {
+            const auto *end = text.data() + text.size();
+            const auto first = std::from_chars(text.data(), end, x);
+            if (first.ec != std::errc{} || first.ptr == end || *first.ptr != 'x')
+            {
+                return false;
+            }
+            const auto second = std::from_chars(first.ptr + 1, end, y);
+            return second.ec == std::errc{} && second.ptr == end;
+        }
+
         std::string FormatMm(double width, double depth)
         {
             char buffer[64];
@@ -538,7 +554,7 @@ namespace mfa::split
                 break;
             }
             double x = 0, y = 0;
-            if (std::sscanf(json.substr(quote + 1, end - quote - 1).c_str(), "%lfx%lf", &x, &y) == 2)
+            if (ParsePoint(std::string_view(json).substr(quote + 1, end - quote - 1), x, y))
             {
                 minX = (std::min)(minX, x);
                 maxX = (std::max)(maxX, x);
@@ -585,6 +601,7 @@ namespace mfa::split
         const auto names = PartNames(parts, palette);
         Layout layout;
         layout.bed = bed;
+        layout.printer = options.printer;
         layout.placements.resize(parts.size());
         const auto assembled = [&]()
         {

@@ -8,6 +8,7 @@
 #include "RenderBackend.hpp"
 #include "renderer/ImagePipeline.hpp"
 #include "renderer/ImageRenderer.hpp"
+#include "split/Printers.hpp"
 
 #include <stb_image_write.h>
 
@@ -820,6 +821,8 @@ void GuiApp::BindUI()
                                });
     _webView->AddClickListener("btn-lay-flat", [this]() -> void { ToggleLayFlat(); });
     _webView->AddClickListener("btn-side-up", [this]() -> void { ToggleVisibleSideUp(); });
+    _webView->AddClickListener("btn-printer-down", [this]() -> void { StepPrinter(-1); });
+    _webView->AddClickListener("btn-printer-up", [this]() -> void { StepPrinter(+1); });
     _webView->AddClickListener("btn-split", [this]() -> void { StartSplit(); });
     _webView->AddClickListener("btn-original",
                                [this]() -> void
@@ -1586,6 +1589,7 @@ void GuiApp::ApplyLayout(mfa::split::Layout layout, std::vector<std::string> con
     {
         _splitSettings.layFlat = _layout.layFlat;
         _splitSettings.visibleSideUp = _layout.visibleSideUp;
+        _splitSettings.printer = _layout.printer;
     }
     if (HasPlates() == false)
     {
@@ -1649,6 +1653,24 @@ void GuiApp::ToggleVisibleSideUp()
 
 //======================================================================================================================
 
+void GuiApp::StepPrinter(int const step)
+{
+    if (IsBusy())
+    {
+        return;
+    }
+    // 0 is the project's own printer; the list wraps around.
+    auto const printers = mfa::split::Printers();
+    auto const count = static_cast<int>(printers.size()) + 1;
+    auto const *current = mfa::split::FindPrinter(_splitSettings.printer);
+    auto index = current == nullptr ? 0 : static_cast<int>(current - printers.data()) + 1;
+    index = (index + step + count) % count;
+    _splitSettings.printer = index == 0 ? "" : printers[static_cast<size_t>(index) - 1].name;
+    RelayoutSplit();
+}
+
+//======================================================================================================================
+
 void GuiApp::RelayoutSplit()
 {
     if (_splitResult != nullptr && HasPlates())
@@ -1656,6 +1678,7 @@ void GuiApp::RelayoutSplit()
         mfa::split::LayoutOptions options{};
         options.layFlat = _splitSettings.layFlat;
         options.visibleSideUp = _splitSettings.visibleSideUp;
+        options.printer = _splitSettings.printer;
         _splitJobIsRelayout = true;
         _splitJob = SplitJob::StartRelayout(_splitResult, options);
     }
@@ -1736,6 +1759,9 @@ void GuiApp::RefreshUI()
     web.SetTextById("btn-side-up", _splitSettings.visibleSideUp ? "On" : "Off");
     SetClass("btn-side-up", "on", _splitSettings.visibleSideUp);
     SetClass("btn-side-up", "disabled", busy);
+    web.SetTextById("split-printer", _splitSettings.printer.empty() ? "From file" : _splitSettings.printer.c_str());
+    SetClass("btn-printer-down", "disabled", busy);
+    SetClass("btn-printer-up", "disabled", busy);
 
     bool const canSplit = busy == false && _splitSourcePath.empty() == false;
     SetClass("btn-split", "disabled", canSplit == false);
@@ -2153,11 +2179,11 @@ void GuiApp::LogState() const
     }
     MFA_LOG_INFO(
         "state: model=%s parts=%zu selected=%d isolate=%d explode=%.2f visible=%s resolution=%d smoothing=%.1f "
-        "refine=%d layFlat=%d sideUp=%d clearance=%.2f pegs=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
+        "refine=%d layFlat=%d sideUp=%d printer=%s clearance=%.2f pegs=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
         _hasModel ? FileNameOf(_model.path).c_str() : "-", _parts.size(), _selected, _isolate ? 1 : 0,
         ExplodeSteps[static_cast<size_t>(_explodeStep)], visible.c_str(), _splitSettings.resolution,
         _splitSettings.wallSmoothing, _splitSettings.refine ? 1 : 0, _splitSettings.layFlat ? 1 : 0, _splitSettings.visibleSideUp ? 1 : 0,
-        _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
+        _splitSettings.printer.c_str(), _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
         HasPlates() ? (_viewMode == ViewMode::Plates ? "plates" : "assembled") : "model",
         HasPlates() ? _layout.plates.size() : size_t{0}, IsSplitRunning() ? 1 : 0,
         _splitSummary.valid ? 1 : 0, _statusText.c_str());

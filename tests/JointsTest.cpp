@@ -1,6 +1,7 @@
 // Splits small two-color models, adds clearance and pegs, and measures the results on the exact solids.
 #include "split/Joints.hpp"
 #include "split/Layout.hpp"
+#include "split/Printers.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -267,6 +268,47 @@ namespace
             Run(MakeModel({2, 2, 2}, {40, 40, 40}, 25, [](const Vec3 &p) { return std::abs(p[2]) < 4.0; }), {});
         Check(plan(band, true).visibleSideUpParts == 0, "band: nothing turned", 0);
     }
+
+    void TestBed()
+    {
+        // The plates have to be as far apart as the project's printer has them in the slicer.
+        const auto read = [](const std::string &area)
+        { return ReadBedArea("{\"extruder_printable_area\": [], \"printable_area\": [" + area + "], \"x\": \"1\"}"); };
+        const auto large = read(R"("0x0", "330x0", "330x320", "0x320")");
+        Check(large.fromProject && large.width == 330 && large.depth == 320, "330 x 320 bed, width in mm", large.width);
+        const auto second = PlateOrigin(3, 4, large);
+        Check(std::abs(second[0] - 396) < 1e-9 && std::abs(second[1] + 384) < 1e-9, "1.2 beds apart, mm", second[0]);
+        const auto moved = read(R"("-90.5x-90", "89.5x-90", "89.5x90", "-90.5x90")");
+        Check(moved.width == 180 && moved.minX == -90.5 && moved.minY == -90, "bed around its center, mm", moved.minX);
+        Check(!read("").fromProject && !ReadBedArea(std::nullopt).fromProject, "no bed: the default", 0);
+    }
+
+    void TestPrinter()
+    {
+        const std::vector<Rgb> palette{{255, 255, 255}, {200, 0, 0}};
+        const std::optional<std::string> source(R"({"filament_colour": ["#FFFFFF", "#C80000", "#000000"],
+            "filament_type": ["PETG", "PETG", "PA-CF"], "printable_area": ["0x0", "330x0", "330x320", "0x320"],
+            "printer_model": "Bambu Lab H3C"})");
+        const auto has = [](const std::string &json, const std::string &text) { return json.find(text) != std::string::npos; };
+        for (const auto &printer : Printers())
+        {
+            std::vector<std::string> warnings;
+            const auto json = SettingsForPrinter(printer, source, palette, warnings);
+            const auto bed = ReadBedArea(json);
+            Check(bed.fromProject && bed.width == printer.width && bed.depth == printer.depth, printer.name, bed.width);
+        }
+        const auto *p1p = FindPrinter("bambu lab p1p");
+        Check(p1p && FindPrinter("x1c") && FindPrinter("A1-Mini") && !FindPrinter("") && !FindPrinter("P9"), "names", 0);
+
+        std::vector<std::string> warnings;
+        const auto json = SettingsForPrinter(*p1p, source, palette, warnings);
+        Check(has(json, R"(["Generic PETG @BBL P1P", "Generic PETG @BBL P1P", "Generic PLA @BBL P1P"])") &&
+                  has(json, R"(["#FFFFFF", "#C80000", "#000000"])"), "the filaments keep material and color", 0);
+        Check(warnings.size() == 1, "one warning about PA-CF", double(warnings.size()));
+        Check(SettingsForPrinter(*FindPrinter("H3C"), source, palette, warnings) == *source, "same printer: unchanged", 0);
+        Check(has(SettingsForPrinter(*p1p, std::nullopt, palette, warnings), R"(["#FFFFFF", "#C80000"])"),
+              "no project: the palette", 0);
+    }
 } // namespace
 
 int main(int argc, char **argv)
@@ -274,7 +316,7 @@ int main(int argc, char **argv)
     const std::map<std::string_view, void (*)()> cases{{"off", TestOff},       {"gap", TestGap},
                                                       {"pegs", TestPegs},     {"curved", TestCurved},
                                                       {"locked", TestLocked}, {"small", TestSmall},
-                                                      {"sideup", TestSideUp}};
+                                                      {"sideup", TestSideUp}, {"bed", TestBed}, {"printer", TestPrinter}};
     for (const auto &[name, run] : cases)
     {
         if (argc < 2 || name == argv[1])

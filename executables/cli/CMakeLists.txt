@@ -26,6 +26,8 @@ list(
     "${CMAKE_CURRENT_SOURCE_DIR}/split/LabelField.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/Layout.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/Layout.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/split/Printers.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/split/Printers.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/PartExtraction.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/PartExtraction.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/Joints.hpp"

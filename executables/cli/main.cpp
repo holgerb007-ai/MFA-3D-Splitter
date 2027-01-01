@@ -1,3 +1,4 @@
+#include "split/Printers.hpp"
 #include "split/SceneReader.hpp"
 #include "split/Split.hpp"
 
@@ -86,6 +87,7 @@ namespace
         "                     [--wall-smoothing voxels (default 1.5, 0 = off)]\n"
         "                     [--layout plates|assembled (default plates: one plate per color)] [--lay-flat]\n"
         "                     [--visible-side-up (the model's outside up, walls and pegs down; needs supports)]\n"
+        "                     [--printer name (e.g. P1P; default: the printer of the project)]\n"
         "                     [--max-colors 1-16] [--max-plates 1-36] [--debug]\n"
         "                     [--clearance mm (default 0 = off; gap between the parts, 0.15-0.2 suits most printers)]\n"
         "                     [--pegs (square pegs and pockets between the parts)] [--peg-size mm (default 4)]\n"
@@ -182,6 +184,21 @@ namespace
                 else if (arg == "--visible-side-up")
                 {
                     options.layoutOptions.visibleSideUp = true;
+                }
+                else if (arg == "--printer")
+                {
+                    const auto name = next();
+                    const auto *printer = split::FindPrinter(name);
+                    if (!printer)
+                    {
+                        std::string names;
+                        for (const auto &known : split::Printers())
+                        {
+                            names += (names.empty() ? "" : ", ") + std::string(known.name);
+                        }
+                        throw std::invalid_argument("Unknown printer: " + std::string(name) + ". Known are " + names + ".");
+                    }
+                    options.layoutOptions.printer = printer->name;
                 }
                 else if (arg == "--lay-flat")
                 {
@@ -407,7 +424,9 @@ namespace
         {
             std::cout << "Layout: " << layout.plates.size() << " plates of " << std::setprecision(0) << bed.width
                       << " x " << bed.depth << " mm" << std::setprecision(3)
-                      << (bed.fromProject ? " (the project's printer)" : " (default bed)")
+                      << (!layout.printer.empty() ? " (" + layout.printer + ")"
+                          : bed.fromProject        ? std::string(" (the project's printer)")
+                                                   : std::string(" (default bed)"))
                       << (layout.layFlat ? ", parts laid flat on their largest face" : ", parts as modeled")
                       << (layout.visibleSideUp ? ", " + std::to_string(layout.visibleSideUpParts) + " of " +
                                                      std::to_string(result.partSummaries.size()) +

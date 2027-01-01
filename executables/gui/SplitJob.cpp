@@ -90,6 +90,7 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         options.partOptions.wallSmoothing = settings.wallSmoothing;
         options.layoutOptions.layFlat = settings.layFlat;
         options.layoutOptions.visibleSideUp = settings.visibleSideUp;
+        options.layoutOptions.printer = settings.printer;
         options.jointOptions.clearance = settings.clearance;
         options.jointOptions.pegs = settings.pegs;
         // Called on this thread; the UI thread reads the latest line through Stage().

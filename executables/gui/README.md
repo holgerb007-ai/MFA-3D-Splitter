@@ -38,6 +38,8 @@ build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt]
    - **Outside up:** turn every part so the model's outside faces up and the walls and pegs face the bed
      (`--visible-side-up`). Works on a shown split like Lay flat. Turn on supports in the slicer. Parts that are visible
      from all around stay as modeled, or follow Lay flat.
+   - **Printer:** the Bambu Lab printer to make the output for (`--printer`): its plate size and presets. "From file"
+     keeps the printer of the opened project. Works on a shown split like Lay flat.
    - **Clearance:** gap between the assembled parts, in mm (`--clearance`); default off.
    - **Pegs:** square pegs and matching pockets between the parts (`--pegs`). Turning it on sets a clearance of 0.2 mm if
      there is none yet. What does not fit is listed over the 3D view after the split.

@@ -25,6 +25,7 @@ struct SplitSettings
     bool refine = true;         // Constrained random walk refinement of the color boundaries
     bool layFlat = false;       // Rest every part on its largest flat face on its plate
     bool visibleSideUp = false; // Turn the model's outside up and the walls with their pegs to the bed
+    std::string printer{};      // mfa::split::Printer::name to make the output for; empty: the project's
     double clearance = 0.0;     // mm between the assembled parts; 0 turns it off
     bool pegs = false;          // Square pegs and matching pockets between the parts
 };

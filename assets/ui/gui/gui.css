@@ -150,6 +150,10 @@ html, body {
     margin-right: 6px;
 }
 
+.step-value.wide {
+    width: 88px;
+}
+
 .label {
     width: 90px;
     color: #9aa4b2;

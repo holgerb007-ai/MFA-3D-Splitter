@@ -41,6 +41,8 @@ namespace mfa::split
         // with their pegs and pockets, face the bed. They usually need supports then. Parts seen from all around,
         // such as a body with openings on several sides, have no such side and follow layFlat.
         bool visibleSideUp = false;
+        // Make the output for this printer (Printers.hpp): its bed size and presets. Empty keeps the project's.
+        std::string printer;
         double margin = 5.0;               // mm kept free along the plate edges
         double spacing = 5.0;              // mm between parts
         std::size_t maxPlates = MaxPlates; // 1..MaxPlates; more plates fall back to the assembled layout
@@ -70,6 +72,7 @@ namespace mfa::split
         bool layFlat = false;
         bool visibleSideUp = false;
         std::size_t visibleSideUpParts = 0; // parts turned by visibleSideUp; the others have no clear visible side
+        std::string printer; // LayoutOptions::printer
         BedArea bed;
         std::vector<Placement> placements; // one per part
         std::vector<Plate> plates;

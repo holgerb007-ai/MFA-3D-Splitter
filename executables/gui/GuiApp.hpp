@@ -194,6 +194,8 @@ private:
 
     void ToggleVisibleSideUp();
 
+    void StepPrinter(int step);
+
     // Lays a shown split out again with the current settings; otherwise they only count for the next split.
     void RelayoutSplit();
     // Loaded part coordinates -> the current view's (model or plate) coordinates.

@@ -1,13 +1,31 @@
 #include "Split.hpp"
 
+#include "Printers.hpp"
 #include "ThreeMfWriter.hpp"
 
 #include <chrono>
+#include <stdexcept>
 
 namespace mfa::split
 {
     namespace
     {
+        // The project settings to lay out for and to write: the source's, or those of the chosen printer.
+        std::optional<std::string> OutputSettings(const SplitResult &result, const LayoutOptions &options,
+                                                  std::vector<std::string> &warnings)
+        {
+            if (options.printer.empty())
+            {
+                return result.projectSettings;
+            }
+            const auto *printer = FindPrinter(options.printer);
+            if (!printer)
+            {
+                throw std::runtime_error("Unknown printer: " + options.printer);
+            }
+            return SettingsForPrinter(*printer, result.projectSettings, result.palette, warnings);
+        }
+
         class StageTimer
         {
         public:
@@ -108,22 +126,27 @@ namespace mfa::split
                         ? (options.layoutOptions.visibleSideUp ? "Turning the parts visible side up on plates"
                            : options.layoutOptions.layFlat ? "Laying the parts flat on plates" : "Placing the parts on plates")
                         : "Placing the parts");
-        result.layout =
-            PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options.layoutOptions,
-                       result.parts.surfaceId);
+        std::vector<std::string> warnings;
+        const auto settings = OutputSettings(result, options.layoutOptions, warnings);
+        result.layout = PlanLayout(result.partSolids, result.palette, ReadBedArea(settings), options.layoutOptions,
+                                   result.parts.surfaceId);
+        result.layout.warnings.insert(result.layout.warnings.end(), warnings.begin(), warnings.end());
         timer.Stop();
 
         timer.Start("Writing the 3MF");
-        WriteSplitModel(result.output, result.partSolids, result.palette, result.name, result.projectSettings, result.layout);
+        WriteSplitModel(result.output, result.partSolids, result.palette, result.name, settings, result.layout);
         timer.Stop();
         return result;
     }
 
     void Relayout(SplitResult &result, const LayoutOptions &options)
     {
-        auto layout = PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options,
-                                 result.parts.surfaceId);
-        WriteSplitModel(result.output, result.partSolids, result.palette, result.name, result.projectSettings, layout);
+        std::vector<std::string> warnings;
+        const auto settings = OutputSettings(result, options, warnings);
+        auto layout =
+            PlanLayout(result.partSolids, result.palette, ReadBedArea(settings), options, result.parts.surfaceId);
+        layout.warnings.insert(layout.warnings.end(), warnings.begin(), warnings.end());
+        WriteSplitModel(result.output, result.partSolids, result.palette, result.name, settings, layout);
         result.layout = std::move(layout);
     }
 

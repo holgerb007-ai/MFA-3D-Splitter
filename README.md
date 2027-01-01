@@ -102,6 +102,7 @@ Common options:
 | `--layout plates\|assembled` | The pieces of each color on their own plates (default), or in their assembled positions |
 | `--lay-flat` | Rest each piece on its largest flat face, for printing without supports |
 | `--visible-side-up` | Turn each piece so the model's outside faces up and the walls, pegs and pockets face the bed. Turn on supports in the slicer |
+| `--printer <name>` | Make the output for this Bambu Lab printer, for example `P1P` or `"H2D Pro"`, when the project was made for another one. See below |
 | `--max-colors 1-16` | Merge the least-used colors into their nearest until at most this many remain |
 | `--max-plates 1-36` | The most plates to use (36 is the slicers' limit). If more are needed, the output is assembled instead |
 | `--min-thickness <mm>` | Color regions thinner than this join a neighbor (default 1, 0 = off) |
@@ -113,6 +114,13 @@ Common options:
 
 Run `Mfa3dSplitter` with no valid arguments to print the full list. `Mfa3dSplitter --meshes model.3mf` lists the
 meshes in a 3MF, with their triangle counts and the model's size, without splitting it.
+
+### Printer
+
+The plates in the output are laid out for the printer of the source project, and the output opens with that printer. For
+a model that was painted for another printer, name yours with `--printer` (0.4 mm nozzle). Bambu Studio then opens the
+output with that printer, its 0.20 mm print preset and generic PLA, PETG, TPU, ABS or ASA filaments in the project's
+colors. Other print settings of the source project, such as supports, are not carried over.
 
 ### Clearance and pegs
 
