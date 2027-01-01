@@ -2,10 +2,12 @@
 
 > **Unofficial fork** of [MohammadFakhreddin/MFA-3D-Splitter](https://github.com/MohammadFakhreddin/MFA-3D-Splitter)
 > with optional clearance between the parts, square pegs with matching pockets, and warnings when something does not
-> fit. The changes are proposed to the original in
-> [pull request 2](https://github.com/MohammadFakhreddin/MFA-3D-Splitter/pull/2).
+> fit. These changes are proposed to the original in
+> [pull request 2](https://github.com/MohammadFakhreddin/MFA-3D-Splitter/pull/2). Only in this fork so far: turning the
+> parts visible side up on their plates, and reading very finely painted models.
 >
-> **[Download for Windows and Debian 12](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases)**
+> **[Download for Windows and Debian 12](https://github.com/holgerb007-ai/MFA-3D-Splitter/releases)** (current version:
+> 0.2.6). Version 0.2.3 loses the colors of very finely painted models, please use 0.2.6 instead.
 
 **Turn a color-painted 3D model into solid single-color pieces you can print separately and put back together.**
 
