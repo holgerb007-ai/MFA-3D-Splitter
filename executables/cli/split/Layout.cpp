@@ -325,6 +325,87 @@ namespace mfa::split
             return RotationBetween(best->normal, {0, 0, -1});
         }
 
+        // The rotation that turns the part's visible side up, or nothing when it has no clear one.
+        std::optional<Matrix> VisibleSideUpRotation(const manifold::Manifold &solid, int surfaceId)
+        {
+            // How much of the outer surface, or of the walls, faces the same way: 1 is flat, 0 looks in all
+            // directions. A lid has a high share on both, half a bar only on its wall, and a body with openings on
+            // several sides on neither.
+            constexpr double MinShare = 0.5;
+            constexpr double Degree = 3.14159265358979323846 / 180.0;
+
+            const auto gl = solid.GetMeshGL64();
+            const auto mesh = ToMesh(solid);
+            Vec3 outward{0, 0, 0}; // area-weighted sum of the outer surface's normals
+            double outerArea = 0.0, wallArea = 0.0;
+            std::vector<Vec3> walls; // area vectors
+            for (std::size_t run = 0; run + 1 < gl.runIndex.size(); ++run)
+            {
+                const bool outer = static_cast<int>(gl.runOriginalID[run]) == surfaceId;
+                for (auto triangle = gl.runIndex[run] / 3; triangle < gl.runIndex[run + 1] / 3; ++triangle)
+                {
+                    const auto area = Scale(AreaVector(mesh.positions, mesh.triangles[triangle]), 0.5);
+                    if (outer)
+                    {
+                        outward = Add(outward, area);
+                        outerArea += Length(area);
+                    }
+                    else
+                    {
+                        walls.push_back(area);
+                        wallArea += Length(area);
+                    }
+                }
+            }
+            if (outerArea <= 0.0 || wallArea <= 0.0 ||
+                Length(outward) < MinShare * (std::min)(outerArea, wallArea))
+            {
+                return std::nullopt;
+            }
+            auto down = Scale(Normalized(outward), -1.0);
+
+            // A flat wall close to that direction has to lie exactly on the bed. Two rounds of averaging the walls
+            // around it, each time within a smaller angle, find its normal.
+            auto flat = down;
+            double flatArea = 0.0;
+            for (const double angle : {15.0, 4.0, 1.5})
+            {
+                Vec3 sum{0, 0, 0};
+                flatArea = 0.0;
+                for (const auto &area : walls)
+                {
+                    const double size = Length(area);
+                    if (Dot(area, flat) >= std::cos(angle * Degree) * size)
+                    {
+                        sum = Add(sum, area);
+                        flatArea += size;
+                    }
+                }
+                if (flatArea <= 0.0)
+                {
+                    break;
+                }
+                flat = Normalized(sum);
+            }
+            if (flatArea >= 0.3 * wallArea)
+            {
+                down = flat;
+            }
+
+            // Nearly along an axis of the model: keep it exactly upright.
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (std::abs(down[axis]) >= std::cos((flatArea >= 0.3 * wallArea ? 0.5 : 5.0) * Degree))
+                {
+                    Vec3 exact{0, 0, 0};
+                    exact[axis] = down[axis] > 0.0 ? 1.0 : -1.0;
+                    down = exact;
+                    break;
+                }
+            }
+            return RotationBetween(down, {0, 0, -1});
+        }
+
         // Andrew's monotone chain; counter-clockwise, without collinear points.
         std::vector<std::array<double, 2>> ConvexHull2d(std::vector<std::array<double, 2>> points)
         {
@@ -499,7 +580,7 @@ namespace mfa::split
     }
 
     Layout PlanLayout(const std::vector<Part> &parts, const std::vector<Rgb> &palette, const BedArea &bed,
-                      const LayoutOptions &options)
+                      const LayoutOptions &options, int surfaceId)
     {
         const auto names = PartNames(parts, palette);
         Layout layout;
@@ -509,6 +590,7 @@ namespace mfa::split
         {
             layout.mode = LayoutMode::Assembled;
             layout.layFlat = false;
+            layout.visibleSideUp = false;
             layout.placements.assign(parts.size(), Placement{});
             layout.plates.assign(1, Plate{});
             layout.plates[0].parts.resize(parts.size());
@@ -522,8 +604,9 @@ namespace mfa::split
         }
         layout.mode = LayoutMode::Plates;
         layout.layFlat = options.layFlat;
+        layout.visibleSideUp = options.visibleSideUp;
 
-        // Orient each part: optionally on its largest flat face, then turned about Z to its smallest footprint.
+        // Orient each part: optionally visible side up or on its largest flat face, then turned about Z to its smallest footprint.
         struct Item
         {
             std::size_t part = 0;
@@ -536,7 +619,13 @@ namespace mfa::split
             auto &item = items[index];
             item.part = index;
             const auto hull = ToMesh(parts[index].solid.Hull()).positions;
-            const auto down = options.layFlat ? LayFlatRotation(parts[index].solid) : Identity;
+            std::optional<Matrix> up;
+            if (options.visibleSideUp)
+            {
+                up = VisibleSideUpRotation(parts[index].solid, surfaceId);
+                layout.visibleSideUpParts += up.has_value() ? 1 : 0;
+            }
+            const auto down = up ? *up : options.layFlat ? LayFlatRotation(parts[index].solid) : Identity;
             std::vector<Vec3> turned(hull.size());
             for (std::size_t point = 0; point < hull.size(); ++point)
             {

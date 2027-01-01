@@ -105,10 +105,12 @@ namespace mfa::split
         result.projectSettings = ReadPackageFile(options.input, "Metadata/project_settings.config");
 
         timer.Start(options.layoutOptions.mode == LayoutMode::Plates
-                        ? (options.layoutOptions.layFlat ? "Laying the parts flat on plates" : "Placing the parts on plates")
+                        ? (options.layoutOptions.visibleSideUp ? "Turning the parts visible side up on plates"
+                           : options.layoutOptions.layFlat ? "Laying the parts flat on plates" : "Placing the parts on plates")
                         : "Placing the parts");
         result.layout =
-            PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options.layoutOptions);
+            PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options.layoutOptions,
+                       result.parts.surfaceId);
         timer.Stop();
 
         timer.Start("Writing the 3MF");
@@ -119,7 +121,8 @@ namespace mfa::split
 
     void Relayout(SplitResult &result, const LayoutOptions &options)
     {
-        auto layout = PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options);
+        auto layout = PlanLayout(result.partSolids, result.palette, ReadBedArea(result.projectSettings), options,
+                                 result.parts.surfaceId);
         WriteSplitModel(result.output, result.partSolids, result.palette, result.name, result.projectSettings, layout);
         result.layout = std::move(layout);
     }

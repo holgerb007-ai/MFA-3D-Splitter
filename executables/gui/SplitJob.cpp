@@ -30,7 +30,9 @@ std::shared_ptr<SplitJob> SplitJob::StartRelayout(std::shared_ptr<mfa::split::Sp
 {
     auto job = std::make_shared<SplitJob>();
     job->_start = std::chrono::steady_clock::now();
-    job->SetStage(options.layFlat ? "Laying the parts flat..." : "Placing the parts...");
+    job->SetStage(options.visibleSideUp ? "Turning the visible sides up..."
+                  : options.layFlat     ? "Laying the parts flat..."
+                                        : "Placing the parts...");
     std::thread([job, result = std::move(result), options]() -> void { job->RunRelayout(result, options); }).detach();
     return job;
 }
@@ -87,6 +89,7 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         options.refine = settings.refine;
         options.partOptions.wallSmoothing = settings.wallSmoothing;
         options.layoutOptions.layFlat = settings.layFlat;
+        options.layoutOptions.visibleSideUp = settings.visibleSideUp;
         options.jointOptions.clearance = settings.clearance;
         options.jointOptions.pegs = settings.pegs;
         // Called on this thread; the UI thread reads the latest line through Stage().

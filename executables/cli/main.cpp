@@ -85,6 +85,7 @@ namespace
         "                     [--min-thickness mm (default 1; thinner color regions join a neighbor, 0 = off)]\n"
         "                     [--wall-smoothing voxels (default 1.5, 0 = off)]\n"
         "                     [--layout plates|assembled (default plates: one plate per color)] [--lay-flat]\n"
+        "                     [--visible-side-up (the model's outside up, walls and pegs down; needs supports)]\n"
         "                     [--max-colors 1-16] [--max-plates 1-36] [--debug]\n"
         "                     [--clearance mm (default 0 = off; gap between the parts, 0.15-0.2 suits most printers)]\n"
         "                     [--pegs (square pegs and pockets between the parts)] [--peg-size mm (default 4)]\n"
@@ -177,6 +178,10 @@ namespace
                     {
                         throw std::invalid_argument("--layout is plates or assembled, not " + std::string(mode));
                     }
+                }
+                else if (arg == "--visible-side-up")
+                {
+                    options.layoutOptions.visibleSideUp = true;
                 }
                 else if (arg == "--lay-flat")
                 {
@@ -389,7 +394,12 @@ namespace
             std::cout << "Layout: " << layout.plates.size() << " plates of " << std::setprecision(0) << bed.width
                       << " x " << bed.depth << " mm" << std::setprecision(3)
                       << (bed.fromProject ? " (the project's printer)" : " (default bed)")
-                      << (layout.layFlat ? ", parts laid flat on their largest face" : ", parts as modeled") << '\n';
+                      << (layout.layFlat ? ", parts laid flat on their largest face" : ", parts as modeled")
+                      << (layout.visibleSideUp ? ", " + std::to_string(layout.visibleSideUpParts) + " of " +
+                                                     std::to_string(result.partSummaries.size()) +
+                                                     " turned visible side up (turn on supports in the slicer)"
+                                               : std::string())
+                      << '\n';
             const auto names = split::PartNames(result.partSolids, result.palette);
             for (std::size_t index = 0; index < layout.plates.size(); ++index)
             {

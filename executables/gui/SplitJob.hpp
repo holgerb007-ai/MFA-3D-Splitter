@@ -24,6 +24,7 @@ struct SplitSettings
     double wallSmoothing = 1.5; // Voxels; 0 turns it off
     bool refine = true;         // Constrained random walk refinement of the color boundaries
     bool layFlat = false;       // Rest every part on its largest flat face on its plate
+    bool visibleSideUp = false; // Turn the model's outside up and the walls with their pegs to the bed
     double clearance = 0.0;     // mm between the assembled parts; 0 turns it off
     bool pegs = false;          // Square pegs and matching pockets between the parts
 };
