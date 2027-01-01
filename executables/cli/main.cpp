@@ -477,6 +477,11 @@ namespace
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--version")
+    {
+        std::cout << "MFA 3D Splitter " MFA_SPLITTER_VERSION "\n";
+        return 0;
+    }
     if (argc >= 2 && std::string_view(argv[1]) == "--split")
     {
         return RunSplit(argc - 2, argv + 2);
@@ -505,6 +510,7 @@ int main(int argc, char **argv)
                  "Usage: Mfa3dSplitter [file.3mf]\n"
                  "       Mfa3dSplitter --meshes [file.3mf]\n"
                  "       Mfa3dSplitter --color-slices [file.3mf] [--output dir] [--resolution cells] [--paint-depth mm]\n"
+                 "       Mfa3dSplitter --version\n"
               << SplitUsage;
     return 2;
 }

@@ -1700,6 +1700,8 @@ void GuiApp::RefreshUI()
     auto const running = IsSplitRunning();
     auto const busy = IsBusy();
 
+    web.SetTextById("app-version", "MFA 3D Splitter " MFA_SPLITTER_VERSION);
+
     // File and geometry ------------------------------------------------------------------------------------------
     if (_hasModel)
     {

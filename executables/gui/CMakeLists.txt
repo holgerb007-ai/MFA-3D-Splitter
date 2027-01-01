@@ -33,6 +33,7 @@ target_link_libraries(${EXECUTABLE} Webview)
 target_link_libraries(${EXECUTABLE} lib3mf)
 # The cli's color split pipeline (executables/cli/split), run from the Split by color button.
 target_link_libraries(${EXECUTABLE} MfaSplit)
+target_compile_definitions(${EXECUTABLE} PRIVATE MFA_SPLITTER_VERSION="${MFA_3D_Splitter_VERSION}")
 
 if(WIN32)
     # GetOpenFileNameW for the Open... button.

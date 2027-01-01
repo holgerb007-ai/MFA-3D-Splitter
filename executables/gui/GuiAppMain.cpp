@@ -37,7 +37,7 @@ int main(int argc, char *argv[])
                                      .windowHeight = 900,
                                      .resizable = true,
                                      .fullScreen = false,
-                                     .applicationName = "MFA 3D Splitter - Mesh Inspector"};
+                                     .applicationName = "MFA 3D Splitter " MFA_SPLITTER_VERSION " - Mesh Inspector"};
 
     std::unique_ptr<LogicalDevice> device{};
     try
