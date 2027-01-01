@@ -37,6 +37,10 @@ namespace mfa::split
         // Rest every part on its largest flat face: the face of its convex hull with the most surface lying in it
         // (on the bed), among those the part is stable on. Otherwise parts keep the model's orientation.
         bool layFlat = false;
+        // Turn every part so the side seen on the model (its outer surface) faces up and the walls between colors,
+        // with their pegs and pockets, face the bed. They usually need supports then. Parts seen from all around,
+        // such as a body with openings on several sides, have no such side and follow layFlat.
+        bool visibleSideUp = false;
         double margin = 5.0;               // mm kept free along the plate edges
         double spacing = 5.0;              // mm between parts
         std::size_t maxPlates = MaxPlates; // 1..MaxPlates; more plates fall back to the assembled layout
@@ -64,6 +68,8 @@ namespace mfa::split
     {
         LayoutMode mode = LayoutMode::Plates;
         bool layFlat = false;
+        bool visibleSideUp = false;
+        std::size_t visibleSideUpParts = 0; // parts turned by visibleSideUp; the others have no clear visible side
         BedArea bed;
         std::vector<Placement> placements; // one per part
         std::vector<Plate> plates;
@@ -79,11 +85,12 @@ namespace mfa::split
     // too few), 1.2 bed sizes apart, rows going toward -y.
     Vec3 PlateOrigin(std::size_t index, std::size_t count, const BedArea &bed);
 
-    // Plans where each part goes. Plates: every color gets its own plates; its parts (optionally laid flat, then
-    // turned about Z to their smallest footprint) are packed in rows and centered on the plate. A part larger than
+    // Plans where each part goes. Plates: every color gets its own plates; its parts (optionally turned with the visible
+    // side up or laid flat, then turned about Z to their smallest footprint) are packed in rows and centered on the plate. A part larger than
     // the bed gets a plate of its own and a warning. Assembled: identity placements on one plate.
+    // `surfaceId` is PartReport::surfaceId; visibleSideUp needs it to tell the outer surface from the walls.
     Layout PlanLayout(const std::vector<Part> &parts, const std::vector<Rgb> &palette, const BedArea &bed,
-                      const LayoutOptions &options);
+                      const LayoutOptions &options, int surfaceId = -1);
 
     // The names parts get in the output and in reports: RRGGBB_partN, N counting the parts of each color from 1.
     std::vector<std::string> PartNames(const std::vector<Part> &parts, const std::vector<Rgb> &palette);

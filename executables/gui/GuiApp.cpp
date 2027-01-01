@@ -819,6 +819,7 @@ void GuiApp::BindUI()
                                    RefreshUI();
                                });
     _webView->AddClickListener("btn-lay-flat", [this]() -> void { ToggleLayFlat(); });
+    _webView->AddClickListener("btn-side-up", [this]() -> void { ToggleVisibleSideUp(); });
     _webView->AddClickListener("btn-split", [this]() -> void { StartSplit(); });
     _webView->AddClickListener("btn-original",
                                [this]() -> void
@@ -976,7 +977,27 @@ void GuiApp::PollLoad()
                   .loadSeconds = seconds,
                   .isSplitResult = false,
               });
-    SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
+    if (mesh.colorProblem.empty() == false)
+    {
+        MFA_LOG_WARN("Colors of %s: %s", path.c_str(), mesh.colorProblem.c_str());
+    }
+    if (_splitSourcePath.empty() == false && mesh.colorCount < 2)
+    {
+        SetStatus(mesh.colorProblem.empty()
+                      ? std::string("This file has ") + (mesh.colorCount == 0 ? "no colors" : "only one color") +
+                          ", so there is nothing to split. Paint the model in Bambu Studio or OrcaSlicer, save the "
+                          "project as 3MF and open that file."
+                      : "The colors could not be read: " + mesh.colorProblem + ".",
+                  "error");
+    }
+    else if (mesh.colorProblem.empty() == false)
+    {
+        SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ". " + mesh.colorProblem, "");
+    }
+    else
+    {
+        SetStatus("Loaded " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
+    }
 }
 
 //======================================================================================================================
@@ -1283,9 +1304,13 @@ void GuiApp::PollSplit()
         SetViewMode(ViewMode::Plates);
         FrameView(true);
         auto const plateCount = _layout.plates.size();
-        SetStatus(std::string(_layout.layFlat ? "Laid the parts flat on " : "Put the parts as modeled on ") +
+        SetStatus((_layout.visibleSideUp
+                       ? "Turned " + std::to_string(_layout.visibleSideUpParts) + " of " +
+                           std::to_string(outcome.partCount) + " parts visible side up on "
+                       : std::string(_layout.layFlat ? "Laid the parts flat on " : "Put the parts as modeled on ")) +
                       std::to_string(plateCount) + (plateCount == 1 ? " plate" : " plates") + " and saved the 3MF (" +
-                      FormatSeconds(outcome.splitSeconds) + ").",
+                      FormatSeconds(outcome.splitSeconds) + ")." +
+                      (_layout.visibleSideUp ? " Turn on supports in the slicer." : ""),
                   "ok");
         return;
     }
@@ -1560,6 +1585,7 @@ void GuiApp::ApplyLayout(mfa::split::Layout layout, std::vector<std::string> con
     if (_layout.mode == mfa::split::LayoutMode::Plates)
     {
         _splitSettings.layFlat = _layout.layFlat;
+        _splitSettings.visibleSideUp = _layout.visibleSideUp;
     }
     if (HasPlates() == false)
     {
@@ -1606,11 +1632,30 @@ void GuiApp::ToggleLayFlat()
         return;
     }
     _splitSettings.layFlat = !_splitSettings.layFlat;
-    // A shown split is laid out again right away; otherwise this is a setting for the next split.
+    RelayoutSplit();
+}
+
+//======================================================================================================================
+
+void GuiApp::ToggleVisibleSideUp()
+{
+    if (IsBusy())
+    {
+        return;
+    }
+    _splitSettings.visibleSideUp = !_splitSettings.visibleSideUp;
+    RelayoutSplit();
+}
+
+//======================================================================================================================
+
+void GuiApp::RelayoutSplit()
+{
     if (_splitResult != nullptr && HasPlates())
     {
         mfa::split::LayoutOptions options{};
         options.layFlat = _splitSettings.layFlat;
+        options.visibleSideUp = _splitSettings.visibleSideUp;
         _splitJobIsRelayout = true;
         _splitJob = SplitJob::StartRelayout(_splitResult, options);
     }
@@ -1655,6 +1700,8 @@ void GuiApp::RefreshUI()
     auto const running = IsSplitRunning();
     auto const busy = IsBusy();
 
+    web.SetTextById("app-version", "MFA 3D Splitter " MFA_SPLITTER_VERSION);
+
     // File and geometry ------------------------------------------------------------------------------------------
     if (_hasModel)
     {
@@ -1686,6 +1733,9 @@ void GuiApp::RefreshUI()
     web.SetTextById("btn-lay-flat", _splitSettings.layFlat ? "On" : "Off");
     SetClass("btn-lay-flat", "on", _splitSettings.layFlat);
     SetClass("btn-lay-flat", "disabled", busy);
+    web.SetTextById("btn-side-up", _splitSettings.visibleSideUp ? "On" : "Off");
+    SetClass("btn-side-up", "on", _splitSettings.visibleSideUp);
+    SetClass("btn-side-up", "disabled", busy);
 
     bool const canSplit = busy == false && _splitSourcePath.empty() == false;
     SetClass("btn-split", "disabled", canSplit == false);
@@ -1696,8 +1746,9 @@ void GuiApp::RefreshUI()
     std::string note{};
     if (running && _splitJobIsRelayout)
     {
-        note = _splitSettings.layFlat ? "Laying the parts flat on their plates and saving the 3MF..."
-                                      : "Putting the parts back as modeled and saving the 3MF...";
+        note = _splitSettings.visibleSideUp ? "Turning the visible sides up and saving the 3MF..."
+            : _splitSettings.layFlat        ? "Laying the parts flat on their plates and saving the 3MF..."
+                                            : "Putting the parts back as modeled and saving the 3MF...";
     }
     else if (running)
     {
@@ -2102,10 +2153,10 @@ void GuiApp::LogState() const
     }
     MFA_LOG_INFO(
         "state: model=%s parts=%zu selected=%d isolate=%d explode=%.2f visible=%s resolution=%d smoothing=%.1f "
-        "refine=%d layFlat=%d clearance=%.2f pegs=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
+        "refine=%d layFlat=%d sideUp=%d clearance=%.2f pegs=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
         _hasModel ? FileNameOf(_model.path).c_str() : "-", _parts.size(), _selected, _isolate ? 1 : 0,
         ExplodeSteps[static_cast<size_t>(_explodeStep)], visible.c_str(), _splitSettings.resolution,
-        _splitSettings.wallSmoothing, _splitSettings.refine ? 1 : 0, _splitSettings.layFlat ? 1 : 0,
+        _splitSettings.wallSmoothing, _splitSettings.refine ? 1 : 0, _splitSettings.layFlat ? 1 : 0, _splitSettings.visibleSideUp ? 1 : 0,
         _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
         HasPlates() ? (_viewMode == ViewMode::Plates ? "plates" : "assembled") : "model",
         HasPlates() ? _layout.plates.size() : size_t{0}, IsSplitRunning() ? 1 : 0,

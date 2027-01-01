@@ -40,6 +40,7 @@ struct ViewerMesh
     std::string units{};            // "mm" for 3MF (converted), "file units" for glTF
     std::string colorSource{};      // "Bambu/Orca paint", "3MF colors" or "" when the file has no colors
     size_t colorCount = 0;          // Distinct colors shown
+    std::string colorProblem{};     // Why a slicer project's paint is missing or incomplete; empty when all is well
     double volume = 0.0;            // Enclosed volume of the whole model, file units cubed
     uint64_t sourceVertexCount = 0;   // Unique vertices in the file (before flat-shading splits them)
     uint64_t triangleCount = 0;

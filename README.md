@@ -112,6 +112,7 @@ Common options:
 | `--resolution 16-512` | Voxels along the model's longest side (default 256). Higher keeps finer color details and takes longer |
 | `--layout plates\|assembled` | The pieces of each color on their own plates (default), or in their assembled positions |
 | `--lay-flat` | Rest each piece on its largest flat face, for printing without supports |
+| `--visible-side-up` | Turn each piece so the model's outside faces up and the walls, pegs and pockets face the bed. Turn on supports in the slicer |
 | `--max-colors 1-16` | Merge the least-used colors into their nearest until at most this many remain |
 | `--max-plates 1-36` | The most plates to use (36 is the slicers' limit). If more are needed, the output is assembled instead |
 | `--min-thickness <mm>` | Color regions thinner than this join a neighbor (default 1, 0 = off) |
@@ -139,6 +140,11 @@ build/executables/cli/Mfa3dSplitter --split my_painted_model.3mf --clearance 0.2
   `--pocket-wall` (1.2 mm) of material stays around every pocket.
 - The summary lists an order to put the pieces together in, with the direction each one is pushed in. All pegs of a
   piece point along that direction.
+
+Pieces keep the model's orientation on the plates, so one from the underside lies on its visible surface. With
+`--visible-side-up` each piece is turned the other way, and the supports end up on the hidden side. A piece that is
+visible from all around, like a body with openings on several sides, has no hidden side to turn down: it stays as
+modeled, or follows `--lay-flat` when that is given too.
 
 You get a warning when no peg fits on a wall, when a peg had to be made smaller, when the clearance breaks a thin piece
 apart, and when a piece cannot be pushed in at all, for example a band that runs around the model. The check moves one

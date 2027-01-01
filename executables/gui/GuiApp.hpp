@@ -191,6 +191,11 @@ private:
     void SetViewMode(ViewMode mode);
     // Turns "Lay flat" on or off; a shown split is laid out again (in the background) and its 3MF rewritten.
     void ToggleLayFlat();
+
+    void ToggleVisibleSideUp();
+
+    // Lays a shown split out again with the current settings; otherwise they only count for the next split.
+    void RelayoutSplit();
     // Loaded part coordinates -> the current view's (model or plate) coordinates.
     [[nodiscard]]
     glm::mat4 PartMatrix(size_t index) const;

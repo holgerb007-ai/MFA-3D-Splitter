@@ -347,7 +347,7 @@ namespace
     // A Bambu Studio / Orca Slicer project with painted colors, read by the color split's own reader
     // (mfa::split::LoadLabeledMesh) so the viewer shows exactly the colors the split will use, merged the same way.
     // One part per color. Returns nullopt for files that are not painted, which then load per object.
-    std::optional<MeshLoadResult> LoadPainted3MF(std::string const & path)
+    std::optional<MeshLoadResult> LoadPainted3MF(std::string const & path, std::string & problem)
     {
         if (has_bambu_project_settings(path.c_str()) == false)
         {
@@ -359,6 +359,7 @@ namespace
             mfa::split::LoadLabeledMesh(std::filesystem::u8path(path), mfa::split::SplitOptions{}.mergeDeltaE, report);
         bool const painted = report.source == "Bambu/Orca paint" &&
             (report.paintTreeTriangles > 0 || labeled.palette.size() > 1);
+        problem = report.paintError;
         if (painted == false)
         {
             return std::nullopt; // A slicer project without paint: its objects are more useful than one flat color.
@@ -370,6 +371,11 @@ namespace
         mesh.units = "mm";
         mesh.colorSource = report.source;
         mesh.colorCount = labeled.palette.size();
+        if (report.unknownPaintTriangles > 0)
+        {
+            mesh.colorProblem = std::to_string(report.unknownPaintTriangles) +
+                " triangles have paint of a missing filament and got the base color.";
+        }
         mesh.sourceVertexCount = labeled.positions.size();
         mesh.toViewerSpace = ThreeMfToViewer;
 
@@ -601,8 +607,13 @@ MeshLoadResult LoadViewerMesh(std::string const & path)
     {
         if (extension == ".3mf")
         {
-            auto painted = LoadPainted3MF(path);
+            std::string problem{};
+            auto painted = LoadPainted3MF(path, problem);
             result = painted.has_value() ? std::move(*painted) : Load3MF(path);
+            if (painted.has_value() == false && result.mesh.colorCount < 2)
+            {
+                result.mesh.colorProblem = problem;
+            }
         }
         else if (extension == ".gltf" || extension == ".glb")
         {

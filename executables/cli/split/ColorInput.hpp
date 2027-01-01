@@ -14,6 +14,8 @@ namespace mfa::split
         std::size_t sourceColorCount = 0;   // distinct colors before merging
         std::size_t uncoloredTriangles = 0; // standard 3MF only: triangles with no color property
         std::size_t paintTreeTriangles = 0; // slicer paint only: triangles with sub-triangle paint
+        std::size_t unknownPaintTriangles = 0; // slicer paint only: paint of a missing filament, or unreadable
+        std::string paintError;             // a slicer project whose paint could not be read: why
         std::size_t mergedOverLimit = 0;    // colors merged into their nearest neighbor to stay within maxColors
     };
 

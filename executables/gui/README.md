@@ -35,6 +35,9 @@ build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt]
    - **Smoothing:** wall smoothing in voxels; 0 turns it off.
    - **Refine:** refine the color boundaries with random walks.
    - **Lay flat:** rest every part on its largest flat face on its plate (`--lay-flat`). Turning it on or off after a split lays the shown split out again in a few seconds and rewrites its 3MF, without splitting again.
+   - **Outside up:** turn every part so the model's outside faces up and the walls and pegs face the bed
+     (`--visible-side-up`). Works on a shown split like Lay flat. Turn on supports in the slicer. Parts that are visible
+     from all around stay as modeled, or follow Lay flat.
    - **Clearance:** gap between the assembled parts, in mm (`--clearance`); default off.
    - **Pegs:** square pegs and matching pockets between the parts (`--pegs`). Turning it on sets a clearance of 0.2 mm if
      there is none yet. What does not fit is listed over the 3D view after the split.

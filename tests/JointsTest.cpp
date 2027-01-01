@@ -84,6 +84,7 @@ namespace
     {
         std::vector<Part> before, after;
         JointReport report;
+        int surfaceId = -1;
     };
 
     Outcome Run(const LabeledMesh &mesh, const JointOptions &options)
@@ -94,6 +95,7 @@ namespace
         Outcome outcome;
         outcome.before = ExtractParts(mesh, grid, PartOptions{}, partReport, {});
         outcome.after = outcome.before;
+        outcome.surfaceId = partReport.surfaceId;
         AddJoints(outcome.after, grid, partReport.surfaceId, PartNames(outcome.before, mesh.palette), options,
                   outcome.report, {});
         for (const auto &warning : outcome.report.warnings)
@@ -214,13 +216,65 @@ namespace
                   smaller.report.warnings.size() == 1,
               "6 mm bar: one smaller peg and a warning", double(smaller.report.pegs.size()));
     }
+
+    // Where a model direction points on the plate.
+    Vec3 Turned(const Placement &placement, const Vec3 &direction)
+    {
+        return Sub(Apply(placement, direction), Apply(placement, {0, 0, 0}));
+    }
+
+    void TestSideUp()
+    {
+        const std::vector<Rgb> palette{{255, 255, 255}, {200, 0, 0}};
+        const auto plan = [&](const Outcome &outcome, bool sideUp)
+        {
+            LayoutOptions options;
+            options.visibleSideUp = sideUp;
+            return PlanLayout(outcome.after, palette, BedArea{}, options, outcome.surfaceId);
+        };
+        JointOptions pegs;
+        pegs.clearance = 0.2;
+        pegs.pegs = true;
+
+        // A ball with a cap below the middle: the cap comes out upside down unless it is turned.
+        const auto ball =
+            Run(MakeModel({2, 2, 2}, {40, 40, 40}, 25, [](const Vec3 &p) { return p[2] < -8.0; }), pegs);
+        const auto asModeled = plan(ball, false);
+        const auto turned = plan(ball, true);
+        Check(turned.visibleSideUpParts == 2, "ball: both parts turned", double(turned.visibleSideUpParts));
+        for (std::size_t i = 0; i < ball.after.size(); ++i)
+        {
+            const Vec3 outside{0, 0, ball.after[i].label == 1 ? -1.0 : 1.0};
+            Check(Turned(asModeled.placements[i], {0, 0, 1})[2] > 0.999, "off: as modeled", double(i));
+            Check(Turned(turned.placements[i], outside)[2] > 1.0 - 1e-9, "the outside faces up", double(i));
+            const auto box = ball.after[i].solid.BoundingBox();
+            const double lowest = (std::min)(Apply(turned.placements[i], {0, 0, box.min.z})[2],
+                                             Apply(turned.placements[i], {0, 0, box.max.z})[2]);
+            Check(std::abs(lowest) < 1e-6, "rests on the bed, mm", lowest);
+        }
+
+        // Half bars stand on their flat cut.
+        const auto bar = Run(MakeModel(BarSize, BarCells, 0, RightHalf), {});
+        const auto standing = plan(bar, true);
+        for (std::size_t i = 0; i < bar.after.size(); ++i)
+        {
+            const Vec3 outside{bar.after[i].label == 1 ? 1.0 : -1.0, 0, 0};
+            Check(Turned(standing.placements[i], outside)[2] > 1.0 - 1e-9, "the cut lies flat on the bed", double(i));
+        }
+
+        // A band and the ball through it are seen from all around: they stay as modeled.
+        const auto band =
+            Run(MakeModel({2, 2, 2}, {40, 40, 40}, 25, [](const Vec3 &p) { return std::abs(p[2]) < 4.0; }), {});
+        Check(plan(band, true).visibleSideUpParts == 0, "band: nothing turned", 0);
+    }
 } // namespace
 
 int main(int argc, char **argv)
 {
     const std::map<std::string_view, void (*)()> cases{{"off", TestOff},       {"gap", TestGap},
                                                       {"pegs", TestPegs},     {"curved", TestCurved},
-                                                      {"locked", TestLocked}, {"small", TestSmall}};
+                                                      {"locked", TestLocked}, {"small", TestSmall},
+                                                      {"sideup", TestSideUp}};
     for (const auto &[name, run] : cases)
     {
         if (argc < 2 || name == argv[1])
