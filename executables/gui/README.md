@@ -47,6 +47,8 @@ build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt] [--settings 
      there is none yet. What does not fit is listed over the 3D view after the split.
    - **Fit test** saves a small plate to print once per filament: a bar with a pocket for each clearance from 0.10 to
      0.30 mm and two handles with a peg (`--fit-test`), for the chosen printer.
+   - **Glue-on details:** fine free-standing details, such as the letter on a cap, become parts of their own that are
+     printed flat and glued on (`--glue-details`).
    - **Free stuck parts:** parts that cannot be pushed in are cut and trimmed inside until they can (`--cut-stuck`).
    - **Build guide:** also draws a picture of every step of putting the parts together (`--guide`). **Open guide** shows
      it in the browser, and **Save split as...** saves it next to the 3MF.

@@ -97,6 +97,7 @@ namespace
         "                     [--peg-length mm (default 4)] [--pegs-per-wall 1-8 (default 2)]\n"
         "                     [--pocket-wall mm (default 1.2; material kept around a pocket)]\n"
         "                     [--check-assembly (only warn about parts that cannot be pushed in)]\n"
+        "                     [--glue-details (fine free-standing details as parts of their own, printed flat)]\n"
         "                     [--cut-stuck (free parts that cannot be pushed in: cut them, trim what catches)]\n"
         "                     [--guide (also write pictures of how to put the parts together, an HTML page)]\n";
 
@@ -251,6 +252,10 @@ namespace
                 {
                     options.jointOptions.checkAssembly = true;
                 }
+                else if (arg == "--glue-details")
+                {
+                    options.detailOptions.enabled = true;
+                }
                 else if (arg == "--cut-stuck")
                 {
                     options.jointOptions.cutStuck = true;
@@ -397,6 +402,11 @@ namespace
                       << std::setprecision(3) << '\n';
             std::cout << "  outer-surface slivers (< 1 mm^2 patches cut off by a wall): " << parts.surfaceSlivers << ", "
                       << parts.surfaceSliverArea << " mm^2\n";
+        }
+
+        if (result.details.separated > 0)
+        {
+            std::cout << "Details: " << result.details.separated << " cut off to be glued on\n";
         }
 
         if (result.joints.ran)

@@ -2057,6 +2057,10 @@ namespace mfa::split
                     {
                         continue;
                     }
+                    if (parts[step.part].IsDetail() || parts[other].IsDetail())
+                    {
+                        continue; // too fine for a peg: details are glued
+                    }
                     const auto between = names[step.part] + " and " + names[other];
                     if (step.blocked)
                     {

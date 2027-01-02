@@ -587,10 +587,12 @@ namespace mfa::split
     std::vector<std::string> PartNames(const std::vector<Part> &parts, const std::vector<Rgb> &palette)
     {
         std::vector<std::string> names;
-        std::unordered_map<std::uint16_t, std::size_t> countByLabel;
+        std::unordered_map<std::uint16_t, std::size_t> countByLabel, detailsByLabel;
         for (const auto &part : parts)
         {
-            names.push_back(ToHex(palette[part.label]).substr(1) + "_part" + std::to_string(++countByLabel[part.label]));
+            auto &count = (part.IsDetail() ? detailsByLabel : countByLabel)[part.label];
+            names.push_back(ToHex(palette[part.label]).substr(1) + (part.IsDetail() ? "_detail" : "_part") +
+                            std::to_string(++count));
         }
         return names;
     }
@@ -637,10 +639,14 @@ namespace mfa::split
             item.part = index;
             const auto hull = ToMesh(parts[index].solid.Hull()).positions;
             std::optional<Matrix> up;
-            if (options.visibleSideUp)
+            if (options.visibleSideUp && !parts[index].IsDetail())
             {
                 up = VisibleSideUpRotation(parts[index].solid, surfaceId);
                 layout.visibleSideUpParts += up.has_value() ? 1 : 0;
+            }
+            if (parts[index].IsDetail())
+            {
+                up = RotationBetween(Scale(parts[index].detailUp, -1.0), {0, 0, -1}); // on the plane it was cut off with
             }
             const auto down = up ? *up : options.layFlat ? LayFlatRotation(parts[index].solid) : Identity;
             std::vector<Vec3> turned(hull.size());

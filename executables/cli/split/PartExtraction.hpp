@@ -34,6 +34,9 @@ namespace mfa::split
         double volume = 0.0;      // mm^3
         double surfaceArea = 0.0; // mm^2 of the original outer surface this part carries
         std::array<double, 3> wayOut{0, 0, 0}; // a direction known to lead out of the model; zero when unknown
+        std::array<double, 3> detailUp{0, 0, 0}; // a fine detail cut off its part (Details.hpp): the visible side; else zero
+
+        [[nodiscard]] bool IsDetail() const { return detailUp != std::array<double, 3>{0, 0, 0}; }
     };
 
     struct PartReport
@@ -41,6 +44,7 @@ namespace mfa::split
         bool usedVoxelSolid = false; // the mesh could not be imported as a manifold; its voxel surface was used
         std::string importError;
         int surfaceId = -1; // original ID of the outer surface's triangles in the parts; all others are walls
+        manifold::Manifold solid; // that was cut
         double solidVolume = 0.0; // mm^3, of the solid that was cut
         double partsVolume = 0.0; // mm^3, sum over all parts (should equal solidVolume)
         LabelFieldReport field;       // the volumetric random walk that places the walls

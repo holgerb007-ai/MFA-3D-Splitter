@@ -95,7 +95,8 @@ namespace mfa::split
     Layout PlanLayout(const std::vector<Part> &parts, const std::vector<Rgb> &palette, const BedArea &bed,
                       const LayoutOptions &options, int surfaceId = -1);
 
-    // The names parts get in the output and in reports: RRGGBB_partN, N counting the parts of each color from 1.
+    // The names parts get in the output and in reports: RRGGBB_partN, N counting the parts of each color from 1,
+    // and RRGGBB_detailN for the details cut off them (Details.hpp).
     std::vector<std::string> PartNames(const std::vector<Part> &parts, const std::vector<Rgb> &palette);
 
     // The world position of a point under a placement.

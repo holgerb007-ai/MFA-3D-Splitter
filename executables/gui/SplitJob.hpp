@@ -30,6 +30,7 @@ struct SplitSettings
     double clearance = 0.0;     // mm between the assembled parts; 0 turns it off
     bool pegs = false;          // Square pegs and matching pockets between the parts
     bool cutStuck = false;      // Cut and trim parts that cannot be pushed in
+    bool glueDetails = false;   // Fine free-standing details as parts of their own, printed flat
     bool buildGuide = false;    // Also write pictures of how the parts go together
 
     bool operator==(SplitSettings const &) const = default;
@@ -48,14 +49,14 @@ struct SplitOutcome
     // Kept to lay the parts out again without splitting again. Only the job thread touches it while a job runs.
     std::shared_ptr<mfa::split::SplitResult> result{};
     mfa::split::Layout layout{};          // Where the parts are in the written 3MF
-    std::vector<std::string> partNames{}; // Per layout entry: the part's name in the 3MF (RRGGBB_partN)
+    std::vector<std::string> partNames{}; // Per layout entry: the part's name in the 3MF (RRGGBB_partN, RRGGBB_detailN)
 
     std::string colorSource{};  // "Bambu/Orca paint" or "3MF colors"
     size_t colorCount = 0;
     size_t partCount = 0;
     size_t pegCount = 0;
     std::string guidePath{};    // UTF-8; the build guide next to the 3MF, empty without one
-    std::vector<std::string> notes{}; // What was done to parts that could not be pushed in
+    std::vector<std::string> notes{}; // What was done to details and to parts that could not be pushed in
     std::vector<std::string> warnings{}; // Pegs that do not fit, parts that cannot be pushed in, layout problems
     size_t inputTriangles = 0;
     double splitSeconds = 0.0;

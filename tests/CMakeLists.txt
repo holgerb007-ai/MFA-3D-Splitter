@@ -1,6 +1,6 @@
 add_executable(MfaSplitTests "${CMAKE_CURRENT_SOURCE_DIR}/JointsTest.cpp")
 target_link_libraries(MfaSplitTests PRIVATE MfaSplit)
-foreach(case off gap pegs curved locked stuck fittest guide small sideup bed printer)
+foreach(case off gap pegs curved locked stuck details fittest guide small sideup bed printer)
     add_test(NAME joints_${case} COMMAND MfaSplitTests ${case})
 endforeach()
 

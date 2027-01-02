@@ -277,6 +277,58 @@ namespace
         Check(bar.after.size() == 2 && bar.report.cuts.empty(), "the bar is not cut", double(bar.after.size()));
     }
 
+    // A bar that stands out of a disc, like the letter on a cap: the disc lies in a recess of the block, the bar stands
+    // on the floor of that recess, and low down it is joined to the recess's side.
+    void TestDetails()
+    {
+        const auto block = manifold::Manifold::Cube({40, 40, 20}).Translate({-20, -20, 0});
+        const auto bar = manifold::Manifold::Cube({12, 2, 3}).Translate({-6, -1, 18});
+        const auto bridge = manifold::Manifold::Cube({15, 2, 1.5}).Translate({0, -1, 18});
+        const auto whole = (block + bar).AsOriginal();
+        const auto disc = manifold::Manifold::Cylinder(8, 10, 10, 96).Translate({0, 0, 18}) - bar - bridge;
+        std::vector<Part> parts(2);
+        parts[0].solid = whole - disc;
+        parts[1].solid = whole ^ disc;
+        parts[1].label = 1;
+        for (auto &part : parts)
+        {
+            part.volume = part.solid.Volume();
+        }
+        const double volume = parts[0].volume + parts[1].volume;
+        const auto untouched = parts;
+        const int surfaceId = whole.OriginalID();
+        DetailReport report;
+        SeparateDetails(parts, whole, surfaceId, {}, report, {});
+        Check(parts.size() == 2 && report.separated == 0, "off: nothing happens", double(parts.size()));
+
+        DetailOptions options;
+        options.enabled = true;
+        SeparateDetails(parts, whole, surfaceId, options, report, {});
+        Check(parts.size() == 3 && report.separated == 1, "one detail", double(parts.size()));
+        Check(parts[1].IsDetail() && parts[1].label == 0 && parts[1].detailUp[2] > 0.999, "the bar, facing up",
+              parts[1].detailUp[2]);
+        Check(std::abs(parts[1].volume - 12.0 * 2.0 * 1.5) < 3.0, "down to where it is joined, mm^3", parts[1].volume);
+        // The disc, less the 0.5 mm the detail is let into it and the joint beside the detail.
+        Check(std::abs(parts[2].volume - (100.0 * 3.1416 * 2.0 - 12.0 - 10.8)) < 2.0, "the disc is closed, mm^3",
+              parts[2].volume);
+        double sum = 0.0;
+        for (const auto &part : parts)
+        {
+            Check(part.solid.Decompose().size() == 1, "in one piece", double(part.solid.Decompose().size()));
+            sum += part.solid.Volume();
+        }
+        Check(std::abs(sum - volume) < 0.01, "nothing lost, mm^3", sum - volume);
+
+        const auto layout = PlanLayout(parts, {{255, 255, 255}, {200, 0, 0}}, BedArea{}, {}, surfaceId);
+        Check(layout.placements[1].rotation[8] > 0.999, "printed on its back", layout.placements[1].rotation[8]);
+
+        // A wide bar is no detail.
+        parts = untouched;
+        options.maxWidth = 1.0;
+        SeparateDetails(parts, whole, surfaceId, options, report, {});
+        Check(parts.size() == 2, "only fine ones", double(parts.size()));
+    }
+
     void TestFitTest()
     {
         FitTestOptions options;
@@ -436,7 +488,8 @@ int main(int argc, char **argv)
 {
     const std::map<std::string_view, void (*)()> cases{{"off", TestOff},       {"gap", TestGap},
                                                       {"pegs", TestPegs},     {"curved", TestCurved},
-                                                      {"locked", TestLocked}, {"stuck", TestStuck}, {"fittest", TestFitTest},
+                                                      {"locked", TestLocked}, {"stuck", TestStuck}, {"details", TestDetails},
+                                                      {"fittest", TestFitTest},
                                                       {"guide", TestGuide}, {"small", TestSmall},
                                                       {"sideup", TestSideUp}, {"bed", TestBed}, {"printer", TestPrinter}};
     if (argc == 3 && std::string_view(argv[1]) == "assemble")
@@ -446,6 +499,7 @@ int main(int argc, char **argv)
         options.input = argv[2];
         options.output = std::filesystem::temp_directory_path() / "mfa_assemble.3mf";
         options.jointOptions = {.clearance = 0.2, .pegs = true, .cutStuck = true};
+        options.detailOptions.enabled = true;
         const auto result = RunSplit(options);
         std::cout << "worst overlap " << WorstOverlap(result.partSolids, result.joints, 90, true) << " mm^3\n";
         return 0;

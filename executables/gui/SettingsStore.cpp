@@ -81,6 +81,7 @@ bool SettingsStore::Load(SplitSettings & settings) const
         else if (name == "outside-up") flag(settings.visibleSideUp);
         else if (name == "pegs") flag(settings.pegs);
         else if (name == "free-stuck") flag(settings.cutStuck);
+        else if (name == "glue-details") flag(settings.glueDetails);
         else if (name == "build-guide") flag(settings.buildGuide);
         else if (name == "printer")
         {
@@ -109,7 +110,8 @@ bool SettingsStore::Save(SplitSettings const & settings) const
          << "\noutside-up = " << flag(settings.visibleSideUp) << "\nprinter = " << settings.printer
          << "\nsize = " << settings.scale << "\nclearance = " << settings.clearance
          << "\npegs = " << flag(settings.pegs)
-         << "\nfree-stuck = " << flag(settings.cutStuck) << "\nbuild-guide = " << flag(settings.buildGuide) << "\n";
+         << "\nfree-stuck = " << flag(settings.cutStuck) << "\nglue-details = " << flag(settings.glueDetails)
+         << "\nbuild-guide = " << flag(settings.buildGuide) << "\n";
     file.close();
     return file.fail() == false;
 }

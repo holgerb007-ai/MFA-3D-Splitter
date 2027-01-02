@@ -887,6 +887,7 @@ void GuiApp::BindUI()
                                    });
     };
     addSwitch("btn-cut-stuck", &SplitSettings::cutStuck);
+    addSwitch("btn-details", &SplitSettings::glueDetails);
     addSwitch("btn-guide", &SplitSettings::buildGuide);
     _webView->AddClickListener("btn-open-guide", [this]() -> void { OpenGuide(); });
     _webView->AddClickListener("btn-refine",
@@ -2023,6 +2024,7 @@ void GuiApp::RefreshUI()
                     _splitSettings.clearance > 0.0 ? FormatFloat("%.2f", _splitSettings.clearance).c_str() : "Off");
     SetClass("btn-pegs", "on", _splitSettings.pegs);
     SetClass("btn-cut-stuck", "on", _splitSettings.cutStuck);
+    SetClass("btn-details", "on", _splitSettings.glueDetails);
     SetClass("btn-guide", "on", _splitSettings.buildGuide);
     SetClass("btn-lay-flat", "on", _splitSettings.layFlat);
     SetClass("btn-lay-flat", "disabled", busy);
@@ -2461,12 +2463,12 @@ void GuiApp::LogState() const
     }
     MFA_LOG_INFO(
         "state: model=%s parts=%zu selected=%d isolate=%d explode=%.2f visible=%s resolution=%d smoothing=%.1f "
-        "refine=%d layFlat=%d sideUp=%d printer=%s scale=%.2f clearance=%.2f pegs=%d cutStuck=%d guide=%d remember=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
+        "refine=%d layFlat=%d sideUp=%d printer=%s scale=%.2f clearance=%.2f pegs=%d cutStuck=%d details=%d guide=%d remember=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
         _hasModel ? FileNameOf(_model.path).c_str() : "-", _parts.size(), _selected, _isolate ? 1 : 0,
         ExplodeSteps[static_cast<size_t>(_explodeStep)], visible.c_str(), _splitSettings.resolution,
         _splitSettings.wallSmoothing, _splitSettings.refine ? 1 : 0, _splitSettings.layFlat ? 1 : 0, _splitSettings.visibleSideUp ? 1 : 0,
         _splitSettings.printer.c_str(), _splitSettings.scale, _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
-        _splitSettings.cutStuck ? 1 : 0, _splitSettings.buildGuide ? 1 : 0, _rememberSettings ? 1 : 0,
+        _splitSettings.cutStuck ? 1 : 0, _splitSettings.glueDetails ? 1 : 0, _splitSettings.buildGuide ? 1 : 0, _rememberSettings ? 1 : 0,
         HasPlates() ? (_viewMode == ViewMode::Plates ? "plates" : "assembled") : "model",
         HasPlates() ? _layout.plates.size() : size_t{0}, IsSplitRunning() ? 1 : 0,
         _splitSummary.valid ? 1 : 0, _statusText.c_str());

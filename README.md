@@ -111,6 +111,7 @@ Common options:
 | `--no-refine` | Skip the border refinement step (faster) |
 | `--clearance <mm>` | Gap between the assembled parts (default 0 = off) |
 | `--pegs` | Add square pegs and matching pockets between the parts |
+| `--glue-details` | Make fine free-standing details, such as the letter on a cap, parts of their own that are printed flat and glued on |
 | `--cut-stuck` | Free parts that cannot be pushed in: cut them, and trim inside what catches |
 | `--guide` | Also write a build guide with a picture of every step |
 | `--check-assembly` | Only warn about parts that cannot be pushed together |
@@ -149,6 +150,11 @@ modeled, or follows `--lay-flat` when that is given too.
 You get a warning when no peg fits on a wall, when a peg had to be made smaller, when the clearance breaks a thin piece
 apart, and when a piece cannot be pushed in at all, for example a band that runs around the model. The check moves one
 piece at a time in a straight line, and it ignores anything that catches by less than the clearance plus 3/4 of a voxel.
+
+With `--glue-details` a fine detail (strokes up to 3.5 mm wide) that stands free in the recess for the color around it
+becomes a part of its own, named `RRGGBB_detailN`. It is cut off with a plane and always lies on that plane on its plate,
+so it needs no supports. The thin stub left below it goes to the part around it, which gets a closed face to glue the
+detail to.
 
 With `--cut-stuck` such a piece is freed instead. The tool compares cuts along one or two planes, through the piece or
 through the one it catches on, and takes off inside what still catches. It picks what shows least on the outside, and

@@ -113,6 +113,13 @@ namespace mfa::split
         auto parts = ExtractParts(mesh, grid, options.partOptions, result.parts, options.log);
         timer.Stop();
 
+        if (options.detailOptions.enabled)
+        {
+            timer.Start("Separating fine details");
+            SeparateDetails(parts, result.parts.solid, result.parts.surfaceId, options.detailOptions, result.details, options.log);
+            timer.Stop();
+        }
+
         auto jointOptions = options.jointOptions;
         jointOptions.checkAssembly = jointOptions.checkAssembly || options.buildGuide; // the guide needs the order
         if (jointOptions.IsEnabled())

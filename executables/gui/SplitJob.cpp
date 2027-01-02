@@ -95,6 +95,7 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         options.jointOptions.clearance = settings.clearance;
         options.jointOptions.pegs = settings.pegs;
         options.jointOptions.cutStuck = settings.cutStuck;
+        options.detailOptions.enabled = settings.glueDetails;
         options.buildGuide = settings.buildGuide;
         // Called on this thread; the UI thread reads the latest line through Stage().
         options.log = [this](std::string const & message) -> void { SetStage(message); };
@@ -131,6 +132,16 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         outcome.layout = result->layout;
         outcome.partNames = mfa::split::PartNames(result->partSolids, result->palette);
         outcome.guidePath = result->buildGuide.empty() ? "" : mfa::split::ToUtf8(result->buildGuide);
+        if (settings.glueDetails)
+        {
+            std::string names{};
+            for (auto const & name : outcome.partNames)
+            {
+                names += name.find("_detail") == std::string::npos ? "" : (names.empty() ? "" : ", ") + name;
+            }
+            outcome.notes.push_back(names.empty() ? "No fine free-standing details were found."
+                                                  : "Glue on at the end, printed flat: " + names + ".");
+        }
         for (auto const & cut : result->joints.cuts)
         {
             std::string names{};

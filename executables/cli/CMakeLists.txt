@@ -11,6 +11,7 @@ list(
     "${CMAKE_CURRENT_SOURCE_DIR}/split/Geometry.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/Geometry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/SceneReader.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/split/Details.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/FileAccess.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/SceneReader.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/split/ColorInput.hpp"

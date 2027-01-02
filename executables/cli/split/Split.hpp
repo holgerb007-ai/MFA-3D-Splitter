@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorInput.hpp"
+#include "Details.hpp"
 #include "Joints.hpp"
 #include "Layout.hpp"
 #include "MeshRepair.hpp"
@@ -28,6 +29,7 @@ namespace mfa::split
         MeshRepairOptions repairOptions;
         int resolution = 256;
         PartOptions partOptions;
+        DetailOptions detailOptions; // fine free-standing details as parts of their own, off by default
         JointOptions jointOptions; // clearance and pegs, off by default
         LayoutOptions layoutOptions;
         bool buildGuide = false; // also write how to put the parts together (BuildGuide.hpp), next to the output
@@ -52,6 +54,7 @@ namespace mfa::split
         RefineReport refine;
         VolumeReport volume;
         PartReport parts;
+        DetailReport details;
         JointReport joints;
         std::vector<PartSummary> partSummaries;
         Layout layout;                               // where the parts are in the output
