@@ -5,93 +5,124 @@
 </head>
 <body>
     <div id="panel" class="panel left">
-        <div class="title">Mesh Inspector</div>
-        <div id="app-version" class="subtitle">MFA 3D Splitter</div>
+        <div class="title">MFA 3D Splitter</div>
+        <div id="app-version" class="subtitle">-</div>
 
         <div class="buttons">
             <div id="btn-open" class="button primary">Open...</div>
             <div id="btn-reset" class="button">Reset view</div>
         </div>
-        <div class="hint">or drop a .3mf, .gltf or .glb file on the window</div>
-        <div class="hint">Left drag: orbit, wheel: zoom, F5: reload UI</div>
 
-        <div class="section">File</div>
-        <div class="row"><div class="label">Name</div><div id="file-name" class="value">-</div></div>
-        <div class="row"><div class="label">Format</div><div id="file-format" class="value">-</div></div>
-        <div class="row"><div class="label">Colors</div><div id="file-colors" class="value">-</div></div>
-        <div class="row"><div class="label">Load time</div><div id="stat-load" class="value">-</div></div>
+        <div class="section">Model</div>
+        <div class="card">
+            <div class="row"><div class="label">Name</div><div id="file-name" class="value">-</div></div>
+            <div class="row"><div class="label">Format</div><div id="file-format" class="value">-</div></div>
+            <div class="row"><div class="label">Colors</div><div id="file-colors" class="value">-</div></div>
+            <div class="row"><div class="label">Parts</div><div id="stat-parts" class="value">-</div></div>
+            <div class="row"><div class="label">Size</div><div id="stat-size" class="value">-</div></div>
+            <div class="row"><div class="label">Volume</div><div id="stat-volume" class="value">-</div></div>
+            <div class="row"><div class="label">Triangles</div><div id="stat-triangles" class="value">-</div></div>
+        </div>
 
-        <div class="section">Geometry</div>
-        <div class="row"><div class="label">Parts</div><div id="stat-parts" class="value">-</div></div>
-        <div class="row"><div class="label">Vertices</div><div id="stat-vertices" class="value">-</div></div>
-        <div class="row"><div class="label">Triangles</div><div id="stat-triangles" class="value">-</div></div>
-        <div class="row"><div class="label">Volume</div><div id="stat-volume" class="value">-</div></div>
-        <div class="row"><div class="label">Size</div><div id="stat-size" class="value">-</div></div>
+        <div class="section">Split</div>
+        <div class="card">
+            <div class="row setting">
+                <div class="name">Resolution</div>
+                <div id="btn-res-down" class="button small step">-</div>
+                <div id="split-resolution" class="value step-value">-</div>
+                <div id="btn-res-up" class="button small step">+</div>
+            </div>
+            <div class="row setting">
+                <div class="name">Smoothing</div>
+                <div id="btn-smooth-down" class="button small step">-</div>
+                <div id="split-smoothing" class="value step-value">-</div>
+                <div id="btn-smooth-up" class="button small step">+</div>
+            </div>
+            <div class="row setting">
+                <div class="name">Refine color edges</div>
+                <div id="btn-refine" class="switch"><div class="knob"></div></div>
+            </div>
+            <div class="row setting">
+                <div class="name">Size</div><div id="split-scaled-size" class="unit">-</div>
+                <div id="btn-scale-down" class="button small step">-</div>
+                <div id="split-scale" class="value step-value">-</div>
+                <div id="btn-scale-up" class="button small step">+</div>
+            </div>
+        </div>
 
-        <div class="section">Color split</div>
-        <div class="row stepper">
-            <div class="label">Resolution</div>
-            <div id="btn-res-down" class="button small">-</div>
-            <div id="split-resolution" class="value step-value">-</div>
-            <div id="btn-res-up" class="button small">+</div>
+        <div class="section">Plates</div>
+        <div class="card">
+            <div class="row setting">
+                <div class="name">Printer</div>
+                <div id="btn-printer-down" class="button small step">&lt;</div>
+                <div id="split-printer" class="value step-value wide">-</div>
+                <div id="btn-printer-up" class="button small step">&gt;</div>
+            </div>
+            <div class="row setting">
+                <div class="name">Lay flat</div>
+                <div id="btn-lay-flat" class="switch"><div class="knob"></div></div>
+            </div>
+            <div class="row setting">
+                <div class="name">Outside up</div><div class="unit">needs supports</div>
+                <div id="btn-side-up" class="switch"><div class="knob"></div></div>
+            </div>
         </div>
-        <div class="row stepper">
-            <div class="label">Smoothing</div>
-            <div id="btn-smooth-down" class="button small">-</div>
-            <div id="split-smoothing" class="value step-value">-</div>
-            <div id="btn-smooth-up" class="button small">+</div>
+
+        <div class="section">Joints</div>
+        <div class="card">
+            <div class="row setting">
+                <div class="name">Clearance</div><div id="btn-fit-test" class="button small link">Fit test</div>
+                <div id="btn-clearance-down" class="button small step">-</div>
+                <div id="split-clearance" class="value step-value">-</div>
+                <div id="btn-clearance-up" class="button small step">+</div>
+            </div>
+            <div class="row setting">
+                <div class="name">Pegs</div>
+                <div id="btn-pegs" class="switch"><div class="knob"></div></div>
+            </div>
+            <div class="row setting">
+                <div class="name">Free stuck parts</div><div class="unit">cut, trim</div>
+                <div id="btn-cut-stuck" class="switch"><div class="knob"></div></div>
+            </div>
+            <div class="row setting">
+                <div class="name">Build guide</div><div class="unit">pictures</div>
+                <div id="btn-guide" class="switch"><div class="knob"></div></div>
+            </div>
         </div>
-        <div class="row stepper">
-            <div class="label">Refine</div>
-            <div id="btn-refine" class="button small toggle">-</div>
-        </div>
-        <div class="row stepper">
-            <div class="label">Lay flat</div>
-            <div id="btn-lay-flat" class="button small toggle">-</div>
-        </div>
-        <div class="row stepper">
-            <div class="label">Outside up</div>
-            <div id="btn-side-up" class="button small toggle">-</div>
-            <div class="unit">needs supports</div>
-        </div>
-        <div class="row stepper">
-            <div class="label">Printer</div>
-            <div id="btn-printer-down" class="button small">-</div>
-            <div id="split-printer" class="value step-value wide">-</div>
-            <div id="btn-printer-up" class="button small">+</div>
-        </div>
-        <div class="row stepper">
-            <div class="label">Clearance</div>
-            <div id="btn-clearance-down" class="button small">-</div>
-            <div id="split-clearance" class="value step-value">-</div>
-            <div id="btn-clearance-up" class="button small">+</div>
-            <div class="unit">mm</div>
-        </div>
-        <div class="row stepper">
-            <div class="label">Pegs</div>
-            <div id="btn-pegs" class="button small toggle">-</div>
-        </div>
+
         <div class="buttons split-buttons">
             <div id="btn-split" class="button primary">Split by color</div>
             <div id="btn-original" class="button hidden">Show original</div>
         </div>
         <div id="split-note" class="hint">Open a colored or painted 3MF to split it.</div>
+
+        <div class="footer">
+            <div class="row setting">
+                <div class="name">Remember settings</div>
+                <div id="btn-defaults" class="button small link">Defaults</div>
+                <div id="btn-remember" class="switch"><div class="knob"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="parts-panel" class="panel right">
         <div id="split-results" class="results hidden">
+            <div class="section first">Result</div>
+            <div class="card">
             <div class="row"><div class="label">Colors</div><div id="split-colors" class="value">-</div></div>
             <div class="row"><div class="label">Parts</div><div id="split-parts" class="value">-</div></div>
             <div class="row"><div class="label">Pegs</div><div id="split-pegs" class="value">-</div></div>
             <div class="row"><div class="label">Plates</div><div id="split-plates" class="value">-</div></div>
-            <div class="row"><div class="label">Split time</div><div id="split-time" class="value">-</div></div>
+            <div class="row"><div class="label">Time</div><div id="split-time" class="value">-</div></div>
+            </div>
             <div class="buttons split-buttons">
-                <div id="btn-save" class="button">Save split as...</div>
+                <div id="btn-save" class="button primary">Save split as...</div>
+                <div id="btn-open-guide" class="button hidden">Open guide</div>
             </div>
         </div>
 
-        <div id="status" class="status">Ready. Open or drop a mesh.</div>
-    </div>
-
-    <div id="parts-panel" class="panel right">
         <div class="section first">Parts</div>
+        <div class="card">
         <div id="view-row" class="row stepper hidden">
             <div class="label">View</div>
             <div id="btn-view-plates" class="button small toggle">Plates</div>
@@ -124,9 +155,11 @@
             <div id="part-15" class="part hidden"><div id="part-vis-15" class="check on"></div><div id="part-swatch-15" class="swatch"></div><div id="part-name-15" class="part-name">-</div><div id="part-tris-15" class="part-tris">-</div></div>
         </div>
         <div id="part-more" class="more hidden">-</div>
+        </div>
 
         <div class="section">Selected part</div>
-        <div id="sel-none" class="hint">None. Click a part, or use the arrow keys.</div>
+        <div class="card">
+        <div id="sel-none" class="hint none">None. Click a part, or use the arrow keys.</div>
         <div id="sel-details" class="hidden">
             <div class="row"><div class="label">Name</div><div id="sel-name" class="value">-</div></div>
             <div class="row"><div class="label">Index</div><div id="sel-index" class="value">-</div></div>
@@ -141,12 +174,18 @@
                 <div id="btn-deselect" class="button small">Clear</div>
             </div>
         </div>
-        <div class="hint">Arrows: prev/next part, I: isolate, H: hide, Esc: clear, P: plates/assembled</div>
+        </div>
+        <div class="hint">Arrows: part, I: isolate, H: hide, Esc: clear, P: plates or assembled, F12: picture</div>
     </div>
 
     <div id="viewport">
-        <div id="drop-hint" class="drop-hint">Drop a mesh here</div>
+        <div id="drop-hint" class="drop-hint">
+            <div>Drop a painted 3MF here</div>
+            <div class="drop-more">or open it at the top left. Left drag: orbit, wheel: zoom.</div>
+        </div>
     </div>
+
+    <div class="status-bar"><div id="status" class="status">Ready. Open or drop a mesh.</div></div>
 
     <div id="warnings" class="warnings hidden">
         <div class="warnings-title">Check before printing</div>

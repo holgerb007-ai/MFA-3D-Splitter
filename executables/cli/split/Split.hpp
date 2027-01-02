@@ -20,6 +20,7 @@ namespace mfa::split
     {
         std::filesystem::path input;
         std::filesystem::path output; // the 3MF to write; empty = build/split/<input name>_split.3mf
+        double scale = 1.0;           // size of the output relative to the model; pegs and clearance stay in mm
         double mergeDeltaE = 6.0;
         std::size_t maxColors = MaxColors; // 1..MaxColors; the least-used colors merge into their nearest beyond it
         bool refine = true;
@@ -29,6 +30,7 @@ namespace mfa::split
         PartOptions partOptions;
         JointOptions jointOptions; // clearance and pegs, off by default
         LayoutOptions layoutOptions;
+        bool buildGuide = false; // also write how to put the parts together (BuildGuide.hpp), next to the output
         bool debug = false; // also write the surface labels before and after refinement
         LogFunction log;    // progress messages; may be empty
     };
@@ -54,6 +56,7 @@ namespace mfa::split
         std::vector<PartSummary> partSummaries;
         Layout layout;                               // where the parts are in the output
         std::filesystem::path output;                // the split model
+        std::filesystem::path buildGuide;            // empty without one
         std::vector<std::filesystem::path> debugFiles;
         std::vector<std::pair<std::string, double>> stageSeconds;
 

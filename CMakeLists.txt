@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 # The version is shown in the gui and by Mfa3dSplitter --version.
-project(MFA_3D_Splitter VERSION 0.2.8 LANGUAGES C CXX)
+project(MFA_3D_Splitter VERSION 0.3.0 LANGUAGES C CXX)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set(CMAKE_CXX_STANDARD 20)

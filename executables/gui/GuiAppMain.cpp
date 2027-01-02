@@ -68,8 +68,9 @@ int main(int argc, char *argv[])
         auto path = Path::Init();
         SetWindowIcon();
 
-        // MfaGui [mesh file] [--script commands.txt]
+        // MfaGui [mesh file] [--script commands.txt] [--settings file]
         std::string initialFile{};
+        std::string settingsFile{};
         std::string scriptFile{};
         for (int i = 1; i < argc; ++i)
         {
@@ -78,12 +79,16 @@ int main(int argc, char *argv[])
             {
                 scriptFile = argv[++i];
             }
+            else if (arg == "--settings" && i + 1 < argc)
+            {
+                settingsFile = argv[++i];
+            }
             else if (initialFile.empty())
             {
                 initialFile = arg;
             }
         }
-        GuiApp app{initialFile, scriptFile};
+        GuiApp app{initialFile, scriptFile, settingsFile};
         app.Run();
     }
     catch (std::exception const &exception)

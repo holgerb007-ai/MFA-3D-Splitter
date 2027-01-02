@@ -8,6 +8,8 @@
 #include "RenderBackend.hpp"
 #include "renderer/ImagePipeline.hpp"
 #include "renderer/ImageRenderer.hpp"
+#include "split/BuildGuide.hpp"
+#include "split/FitTest.hpp"
 #include "split/Printers.hpp"
 
 #include <stb_image_write.h>
@@ -31,8 +33,11 @@
 #include <commdlg.h>
 #include <windows.h>
 
+#include <shellapi.h>
+
 #else
 #include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 using namespace mfa;
@@ -52,6 +57,7 @@ namespace
     constexpr std::array<float, 7> ExplodeSteps{0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
     constexpr std::array<int, 7> ResolutionSteps{64, 128, 192, 256, 320, 384, 512};
     constexpr std::array<double, 6> SmoothingSteps{0.0, 0.5, 1.0, 1.5, 2.0, 3.0};
+    constexpr std::array<double, 11> ScaleSteps{0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0};
     constexpr std::array<double, 8> ClearanceSteps{0.0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5};
     constexpr size_t WarningRowCount = 4; // #warning-0 .. in index.html
 
@@ -96,6 +102,41 @@ namespace
         return WIFEXITED(status) && WEXITSTATUS(status) != 127; // 127: the shell found no zenity
     }
 #endif
+
+    std::string ToUtf8Path(std::filesystem::path const &path)
+    {
+        auto const text = path.u8string();
+        return {text.begin(), text.end()};
+    }
+
+    // For file names: "X1 Carbon" -> "X1_Carbon".
+    std::string Underscored(std::string text)
+    {
+        std::ranges::replace(text, ' ', '_');
+        return text;
+    }
+
+    // Copies a file over another (both UTF-8). Returns what went wrong, empty when nothing did.
+    std::string CopyOver(std::string const &from, std::string const &to)
+    {
+#if defined(_WIN32)
+        // CopyFileW, not std::filesystem::copy_file: MinGW's libstdc++ refuses to replace an existing file even with
+        // overwrite_existing ("File exists"), and the dialog has already asked whether to replace it.
+        if (CopyFileW(std::filesystem::u8path(from).wstring().c_str(), std::filesystem::u8path(to).wstring().c_str(),
+                      FALSE) == FALSE)
+        {
+            auto const code = static_cast<int>(GetLastError());
+            return code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION
+                ? std::string("the file is open in another program (close it in the slicer and save again)")
+                : std::system_category().message(code);
+        }
+        return {};
+#else
+        std::error_code error{};
+        std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, error);
+        return error ? error.message() : std::string{};
+#endif
+    }
 
     // Unselected parts while one is selected: mostly background gray, little highlight.
     glm::vec3 const DimColor{0.20f, 0.21f, 0.24f};
@@ -345,8 +386,15 @@ glm::vec3 ViewerCamera::ViewDirection()
 
 //======================================================================================================================
 
-GuiApp::GuiApp(std::string initialFile, std::string const &scriptFile) : _initialFile(std::move(initialFile))
+GuiApp::GuiApp(std::string initialFile, std::string const &scriptFile, std::string const &settingsFile)
+    : _initialFile(std::move(initialFile)),
+      // A script always starts with the defaults, unless it is given a settings file of its own.
+      _settingsStore(settingsFile.empty() == false ? std::filesystem::u8path(settingsFile)
+                         : scriptFile.empty()      ? SettingsStore::DefaultPath()
+                                                   : std::filesystem::path{})
 {
+    _rememberSettings = _settingsStore.Load(_splitSettings);
+    _keptSettings = _splitSettings;
     if (scriptFile.empty() == false)
     {
         std::ifstream file{std::filesystem::u8path(scriptFile)};
@@ -813,6 +861,18 @@ void GuiApp::BindUI()
                                    }
                                    RefreshUI();
                                });
+    auto const addSwitch = [this](char const *id, bool SplitSettings::*setting) -> void
+    {
+        _webView->AddClickListener(id,
+                                   [this, setting]() -> void
+                                   {
+                                       _splitSettings.*setting = !(_splitSettings.*setting);
+                                       RefreshUI();
+                                   });
+    };
+    addSwitch("btn-cut-stuck", &SplitSettings::cutStuck);
+    addSwitch("btn-guide", &SplitSettings::buildGuide);
+    _webView->AddClickListener("btn-open-guide", [this]() -> void { OpenGuide(); });
     _webView->AddClickListener("btn-refine",
                                [this]() -> void
                                {
@@ -823,6 +883,11 @@ void GuiApp::BindUI()
     _webView->AddClickListener("btn-side-up", [this]() -> void { ToggleVisibleSideUp(); });
     _webView->AddClickListener("btn-printer-down", [this]() -> void { StepPrinter(-1); });
     _webView->AddClickListener("btn-printer-up", [this]() -> void { StepPrinter(+1); });
+    _webView->AddClickListener("btn-scale-down", [this]() -> void { StepScale(-1); });
+    _webView->AddClickListener("btn-scale-up", [this]() -> void { StepScale(+1); });
+    _webView->AddClickListener("btn-fit-test", [this]() -> void { SaveFitTestAs(); });
+    _webView->AddClickListener("btn-remember", [this]() -> void { ToggleRemember(); });
+    _webView->AddClickListener("btn-defaults", [this]() -> void { ResetSettings(); });
     _webView->AddClickListener("btn-split", [this]() -> void { StartSplit(); });
     _webView->AddClickListener("btn-original",
                                [this]() -> void
@@ -954,10 +1019,12 @@ void GuiApp::PollLoad()
     if (LowerExtensionOf(path) == ".3mf")
     {
         _splitSourcePath = path;
+        _sourceSize = result.mesh.boundsMax - result.mesh.boundsMin;
     }
     else
     {
         _splitSourcePath.clear();
+        _sourceSize = glm::vec3{0.0f};
     }
     if (path != _splitSummary.sourcePath)
     {
@@ -1259,6 +1326,7 @@ void GuiApp::StartSplit()
 
     MFA_LOG_INFO("Splitting %s (resolution %d, smoothing %.1f, refine %s)", _splitSourcePath.c_str(),
                  _splitSettings.resolution, _splitSettings.wallSmoothing, _splitSettings.refine ? "on" : "off");
+    _splitSize = _sourceSize * static_cast<float>(_splitSettings.scale);
     _splitJob = SplitJob::Start(_splitSourcePath, std::string(outputUtf8.begin(), outputUtf8.end()), _splitSettings);
     RefreshUI();
 }
@@ -1337,8 +1405,11 @@ void GuiApp::PollSplit()
         .colorCount = outcome.colorCount,
         .partCount = outcome.partCount,
         .pegCount = outcome.pegCount,
+        .guidePath = outcome.guidePath,
+        .notes = outcome.notes,
         .warnings = outcome.warnings,
         .seconds = outcome.splitSeconds,
+        .size = _splitSize,
     };
 
     auto const &mesh = outcome.model.mesh;
@@ -1385,12 +1456,93 @@ void GuiApp::SaveSplitAs()
     {
         return;
     }
-#if defined(_WIN32)
     // Suggest <source stem>_split.3mf next to the source file.
-    auto const suggested = std::filesystem::u8path(_splitSummary.outputPath).filename().wstring();
+    auto const suggested = ToUtf8Path(std::filesystem::u8path(_splitSummary.sourcePath).parent_path() /
+                                      std::filesystem::u8path(_splitSummary.outputPath).filename());
+    std::string path{};
+    if (AskForSavePath("Save split model", suggested, path) == false)
+    {
+        SetStatus("The split is at " + ToAscii(_splitSummary.outputPath), "ok");
+        return;
+    }
+    if (path.empty() == false)
+    {
+        SaveSplitTo(path);
+    }
+}
+
+//======================================================================================================================
+
+void GuiApp::SaveSplitTo(std::string const &path)
+{
+    if (_splitSummary.valid == false || IsSplitRunning())
+    {
+        return;
+    }
+    auto const problem = CopyOver(_splitSummary.outputPath, path);
+    if (problem.empty() == false)
+    {
+        SetStatus("Could not save: " + ToAscii(problem), "error");
+        return;
+    }
+    if (_splitSummary.guidePath.empty() == false)
+    {
+        auto const guide = ToUtf8Path(mfa::split::BuildGuidePath(std::filesystem::u8path(path)));
+        auto const guideProblem = CopyOver(_splitSummary.guidePath, guide);
+        if (guideProblem.empty() == false)
+        {
+            SetStatus("The split is saved, but not its build guide: " + ToAscii(guideProblem), "error");
+            return;
+        }
+        SetStatus("Saved " + Ellipsize(FileNameOf(path), 40) + " and the build guide next to it.", "ok");
+        return;
+    }
+    SetStatus("Saved " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
+}
+
+//======================================================================================================================
+
+void GuiApp::OpenGuide()
+{
+    if (_splitSummary.guidePath.empty())
+    {
+        return;
+    }
+#if defined(_WIN32)
+    auto const path = std::filesystem::u8path(_splitSummary.guidePath).wstring();
+    bool const opened =
+        reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+#else
+    // The path is in the temp folder and may hold anything the model's name does: no shell.
+    auto const child = fork();
+    if (child == 0)
+    {
+        if (fork() == 0)
+        {
+            execlp("xdg-open", "xdg-open", _splitSummary.guidePath.c_str(), static_cast<char *>(nullptr));
+            _exit(127);
+        }
+        _exit(0);
+    }
+    int status = 0;
+    bool const opened = child > 0 && waitpid(child, &status, 0) == child;
+#endif
+    SetStatus(opened ? "The build guide opens in your browser."
+                     : "The build guide is at " + ToAscii(_splitSummary.guidePath),
+              opened ? "ok" : "");
+}
+
+//======================================================================================================================
+
+bool GuiApp::AskForSavePath(std::string const &title, std::string const &suggested, std::string &path)
+{
+#if defined(_WIN32)
+    auto const suggestedPath = std::filesystem::u8path(suggested);
+    auto const suggestedName = suggestedPath.filename().wstring();
+    auto const initialDirectory = suggestedPath.parent_path().wstring();
+    auto const wideTitle = std::filesystem::u8path(title).wstring();
     std::array<wchar_t, 4096> fileName{};
-    std::copy_n(suggested.c_str(), std::min(suggested.size(), fileName.size() - 1), fileName.begin());
-    auto const initialDirectory = std::filesystem::u8path(_splitSummary.sourcePath).parent_path().wstring();
+    std::copy_n(suggestedName.c_str(), std::min(suggestedName.size(), fileName.size() - 1), fileName.begin());
 
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -1400,53 +1552,68 @@ void GuiApp::SaveSplitAs()
     dialog.lpstrFile = fileName.data();
     dialog.nMaxFile = static_cast<DWORD>(fileName.size());
     dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
-    dialog.lpstrTitle = L"Save split model";
+    dialog.lpstrTitle = wideTitle.c_str();
     dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (GetSaveFileNameW(&dialog) == FALSE)
+    if (GetSaveFileNameW(&dialog) != FALSE)
     {
-        return;
+        path = WideToUtf8(fileName.data());
     }
-
-    // CopyFileW, not std::filesystem::copy_file: MinGW's libstdc++ refuses to replace an existing file even with
-    // overwrite_existing ("File exists"), and the dialog has already asked whether to replace it.
-    auto const source = std::filesystem::u8path(_splitSummary.outputPath).wstring();
-    if (CopyFileW(source.c_str(), fileName.data(), FALSE) == FALSE)
-    {
-        auto const code = static_cast<int>(GetLastError());
-        auto const reason = code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION
-            ? std::string("the file is open in another program (close it in the slicer and save again)")
-            : std::system_category().message(code);
-        SetStatus("Could not save: " + ToAscii(reason), "error");
-        return;
-    }
-    SetStatus("Saved " + Ellipsize(FileNameOf(WideToUtf8(fileName.data())), 40) + ".", "ok");
+    return true;
 #else
-    auto const source = std::filesystem::path(_splitSummary.outputPath);
-    std::string path{};
-    if (AskForFile("Save split model",
-                   (std::filesystem::path(_splitSummary.sourcePath).parent_path() / source.filename()).string(),
-                   path) == false)
+    if (AskForFile(title, suggested, path) == false)
     {
-        SetStatus("The split is at " + ToAscii(_splitSummary.outputPath), "ok");
-        return;
+        return false;
     }
-    if (path.empty())
-    {
-        return;
-    }
-    if (std::filesystem::path(path).extension().empty())
+    if (path.empty() == false && std::filesystem::path(path).extension().empty())
     {
         path += ".3mf";
     }
-    std::error_code error{};
-    std::filesystem::copy_file(source, path, std::filesystem::copy_options::overwrite_existing, error);
-    if (error)
+    return true;
+#endif
+}
+
+//======================================================================================================================
+
+void GuiApp::SaveFitTestAs()
+{
+    if (IsBusy())
     {
-        SetStatus("Could not save: " + ToAscii(error.message()), "error");
         return;
     }
-    SetStatus("Saved " + Ellipsize(FileNameOf(path), 40) + ".", "ok");
-#endif
+    auto const name = _splitSettings.printer.empty() ? std::string("fit_test.3mf")
+                                                     : "fit_test_" + Underscored(_splitSettings.printer) + ".3mf";
+    auto const folder = _splitSourcePath.empty() ? std::filesystem::path{}
+                                                 : std::filesystem::u8path(_splitSourcePath).parent_path();
+    std::string path{};
+    if (AskForSavePath("Save the fit test plate", ToUtf8Path(folder / name), path) == false)
+    {
+        std::error_code error{};
+        path = ToUtf8Path(std::filesystem::temp_directory_path(error) / name);
+    }
+    if (path.empty() == false)
+    {
+        WriteFitTestTo(path);
+    }
+}
+
+//======================================================================================================================
+
+void GuiApp::WriteFitTestTo(std::string const &path)
+{
+    try
+    {
+        mfa::split::FitTestOptions options{};
+        options.output = std::filesystem::u8path(path);
+        options.layoutOptions.printer = _splitSettings.printer;
+        mfa::split::WriteFitTest(options);
+        SetStatus("Saved " + Ellipsize(FileNameOf(path), 40) +
+                      ". Print it, then set Clearance to the number whose pocket holds the peg best.",
+                  "ok");
+    }
+    catch (std::exception const &exception)
+    {
+        SetStatus("Could not write the fit test: " + Ellipsize(ToAscii(exception.what()), 120), "error");
+    }
 }
 
 //======================================================================================================================
@@ -1671,6 +1838,86 @@ void GuiApp::StepPrinter(int const step)
 
 //======================================================================================================================
 
+void GuiApp::StepScale(int const step)
+{
+    // The next step up or down, also from a size that is not one of them.
+    auto const &steps = ScaleSteps;
+    auto const current = _splitSettings.scale;
+    if (step > 0)
+    {
+        auto const next = std::ranges::find_if(steps, [&](double const s) { return s > current + 1e-6; });
+        _splitSettings.scale = next == steps.end() ? current : *next;
+    }
+    else
+    {
+        auto const next = std::find_if(steps.rbegin(), steps.rend(), [&](double const s) { return s < current - 1e-6; });
+        _splitSettings.scale = next == steps.rend() ? current : *next;
+    }
+    RefreshUI();
+}
+
+//======================================================================================================================
+
+void GuiApp::ToggleRemember()
+{
+    _rememberSettings = !_rememberSettings;
+    if (_rememberSettings)
+    {
+        _keptSettings = _splitSettings;
+        if (_settingsStore.Save(_splitSettings) == false)
+        {
+            _rememberSettings = false;
+            SetStatus("The settings could not be saved on this computer.", "error");
+        }
+        else
+        {
+            SetStatus("These settings will be back at the next start.", "ok");
+        }
+    }
+    else
+    {
+        _settingsStore.Remove();
+        SetStatus("The next start begins with the default settings.", "ok");
+    }
+    RefreshUI();
+}
+
+//======================================================================================================================
+
+void GuiApp::ResetSettings()
+{
+    if (IsBusy())
+    {
+        return;
+    }
+    SplitSettings const defaults{};
+    bool const layoutChanges = _splitSettings.layFlat != defaults.layFlat ||
+        _splitSettings.visibleSideUp != defaults.visibleSideUp || _splitSettings.printer != defaults.printer;
+    _splitSettings = defaults;
+    SetStatus("All settings are back to their defaults.", "ok");
+    if (layoutChanges)
+    {
+        RelayoutSplit();
+    }
+    RefreshUI();
+}
+
+//======================================================================================================================
+
+void GuiApp::KeepSettings()
+{
+    if (_rememberSettings && _splitSettings != _keptSettings)
+    {
+        _keptSettings = _splitSettings;
+        if (_settingsStore.Save(_splitSettings) == false)
+        {
+            MFA_LOG_WARN("The settings could not be saved");
+        }
+    }
+}
+
+//======================================================================================================================
+
 void GuiApp::RelayoutSplit()
 {
     if (_splitResult != nullptr && HasPlates())
@@ -1719,20 +1966,19 @@ void GuiApp::SetExplodeStep(int const step)
 
 void GuiApp::RefreshUI()
 {
+    KeepSettings();
     auto &web = *_webView;
     auto const running = IsSplitRunning();
     auto const busy = IsBusy();
 
-    web.SetTextById("app-version", "MFA 3D Splitter " MFA_SPLITTER_VERSION);
+    web.SetTextById("app-version", "Version " MFA_SPLITTER_VERSION);
 
     // File and geometry ------------------------------------------------------------------------------------------
     if (_hasModel)
     {
         web.SetTextById("file-name", Ellipsize(FileNameOf(_model.path), 26).c_str());
         web.SetTextById("file-format", _model.format.c_str());
-        web.SetTextById("stat-load", FormatFloat("%.2f s", _model.loadSeconds).c_str());
         web.SetTextById("stat-parts", FormatCount(_parts.size()).c_str());
-        web.SetTextById("stat-vertices", FormatCount(_model.sourceVertexCount).c_str());
         web.SetTextById("stat-triangles", FormatCount(_model.triangleCount).c_str());
         web.SetTextById("stat-volume", FormatVolume(_model.volume, _model.units).c_str());
         web.SetTextById("file-colors",
@@ -1740,23 +1986,30 @@ void GuiApp::RefreshUI()
                                                : (std::to_string(_model.colorCount) + " (" +
                                                   Ellipsize(ToAscii(_model.colorSource), 18) + ")")
                                                      .c_str());
-        web.SetTextById("stat-size", FormatSize(_model.boundsMax - _model.boundsMin, _model.units).c_str());
+        // A split is spread over its plates; what it measures put together says more.
+        auto const size = _model.isSplitResult ? _splitSummary.size : _model.boundsMax - _model.boundsMin;
+        web.SetTextById("stat-size", FormatSize(size, _model.units).c_str());
     }
     SetClass("drop-hint", "hidden", _hasModel);
 
     // Split ------------------------------------------------------------------------------------------------------
     web.SetTextById("split-resolution", std::to_string(_splitSettings.resolution).c_str());
     web.SetTextById("split-smoothing", FormatFloat("%.1f", _splitSettings.wallSmoothing).c_str());
-    web.SetTextById("btn-refine", _splitSettings.refine ? "On" : "Off");
     SetClass("btn-refine", "on", _splitSettings.refine);
+    auto const longestSide = std::max({_sourceSize.x, _sourceSize.y, _sourceSize.z});
+    web.SetTextById("split-scale", FormatFloat("%.0f%%", _splitSettings.scale * 100.0).c_str());
+    web.SetTextById("split-scaled-size",
+                    longestSide > 0.0f ? FormatFloat("%.0f mm", longestSide * _splitSettings.scale).c_str() : "");
+    SetClass("btn-remember", "on", _rememberSettings);
+    SetClass("btn-defaults", "disabled", busy);
+    SetClass("btn-fit-test", "disabled", busy);
     web.SetTextById("split-clearance",
                     _splitSettings.clearance > 0.0 ? FormatFloat("%.2f", _splitSettings.clearance).c_str() : "Off");
-    web.SetTextById("btn-pegs", _splitSettings.pegs ? "On" : "Off");
     SetClass("btn-pegs", "on", _splitSettings.pegs);
-    web.SetTextById("btn-lay-flat", _splitSettings.layFlat ? "On" : "Off");
+    SetClass("btn-cut-stuck", "on", _splitSettings.cutStuck);
+    SetClass("btn-guide", "on", _splitSettings.buildGuide);
     SetClass("btn-lay-flat", "on", _splitSettings.layFlat);
     SetClass("btn-lay-flat", "disabled", busy);
-    web.SetTextById("btn-side-up", _splitSettings.visibleSideUp ? "On" : "Off");
     SetClass("btn-side-up", "on", _splitSettings.visibleSideUp);
     SetClass("btn-side-up", "disabled", busy);
     web.SetTextById("split-printer", _splitSettings.printer.empty() ? "From file" : _splitSettings.printer.c_str());
@@ -1767,6 +2020,8 @@ void GuiApp::RefreshUI()
     SetClass("btn-split", "disabled", canSplit == false);
     SetClass("btn-open", "disabled", busy);
     SetClass("btn-save", "disabled", running);
+    SetClass("btn-open-guide", "disabled", running);
+    SetClass("btn-open-guide", "hidden", _splitSummary.guidePath.empty());
     web.SetTextById("btn-split", running && _splitJobIsRelayout == false ? "Splitting..." : "Split by color");
 
     std::string note{};
@@ -1786,7 +2041,9 @@ void GuiApp::RefreshUI()
     }
     else
     {
-        note = "Splits " + Ellipsize(FileNameOf(_splitSourcePath), 30) + " into one part per color region.";
+        note = _splitSettings.visibleSideUp
+            ? std::string("Outside up needs supports: turn them on in the slicer.")
+            : "Splits " + Ellipsize(FileNameOf(_splitSourcePath), 30) + " into one part per color region.";
     }
     web.SetTextById("split-note", note.c_str());
 
@@ -1814,7 +2071,8 @@ void GuiApp::RefreshUI()
         web.SetTextById("split-plates", plates.c_str());
     }
 
-    auto const &warnings = _splitSummary.warnings;
+    auto warnings = _splitSummary.notes;
+    warnings.insert(warnings.end(), _splitSummary.warnings.begin(), _splitSummary.warnings.end());
     SetClass("warnings", "hidden", _splitSummary.valid == false || _model.isSplitResult == false || warnings.empty());
     for (size_t row = 0; row < WarningRowCount; ++row)
     {
@@ -2136,6 +2394,14 @@ void GuiApp::RunScriptStep()
     {
         RequestScreenshot(argument);
     }
+    else if (command == "save")
+    {
+        SaveSplitTo(argument);
+    }
+    else if (command == "fittest")
+    {
+        WriteFitTestTo(argument);
+    }
     else if (command == "dump")
     {
         LogState();
@@ -2179,11 +2445,12 @@ void GuiApp::LogState() const
     }
     MFA_LOG_INFO(
         "state: model=%s parts=%zu selected=%d isolate=%d explode=%.2f visible=%s resolution=%d smoothing=%.1f "
-        "refine=%d layFlat=%d sideUp=%d printer=%s clearance=%.2f pegs=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
+        "refine=%d layFlat=%d sideUp=%d printer=%s scale=%.2f clearance=%.2f pegs=%d cutStuck=%d guide=%d remember=%d view=%s plates=%zu splitRunning=%d splitValid=%d status=\"%s\"",
         _hasModel ? FileNameOf(_model.path).c_str() : "-", _parts.size(), _selected, _isolate ? 1 : 0,
         ExplodeSteps[static_cast<size_t>(_explodeStep)], visible.c_str(), _splitSettings.resolution,
         _splitSettings.wallSmoothing, _splitSettings.refine ? 1 : 0, _splitSettings.layFlat ? 1 : 0, _splitSettings.visibleSideUp ? 1 : 0,
-        _splitSettings.printer.c_str(), _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
+        _splitSettings.printer.c_str(), _splitSettings.scale, _splitSettings.clearance, _splitSettings.pegs ? 1 : 0,
+        _splitSettings.cutStuck ? 1 : 0, _splitSettings.buildGuide ? 1 : 0, _rememberSettings ? 1 : 0,
         HasPlates() ? (_viewMode == ViewMode::Plates ? "plates" : "assembled") : "model",
         HasPlates() ? _layout.plates.size() : size_t{0}, IsSplitRunning() ? 1 : 0,
         _splitSummary.valid ? 1 : 0, _statusText.c_str());

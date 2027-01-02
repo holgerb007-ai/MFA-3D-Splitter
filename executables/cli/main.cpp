@@ -1,3 +1,4 @@
+#include "split/FitTest.hpp"
 #include "split/Printers.hpp"
 #include "split/SceneReader.hpp"
 #include "split/Split.hpp"
@@ -80,6 +81,7 @@ namespace
 
     constexpr auto SplitUsage =
         "Usage: Mfa3dSplitter --split [file.3mf] [--output dir] [--resolution 16-512] [--no-refine]\n"
+        "                     [--scale factor (default 1; 2 = twice the size, pegs and clearance stay in mm)]\n"
         "                     [--refine-band k] [--merge-delta-e x] [--min-part-volume mm3]\n"
         "                     [--min-part-surface mm2 (default 4; smaller clusters join a neighbor)]\n"
         "                     [--min-island-area mm2 (default 0.1; smaller paint islands join a neighbor)]\n"
@@ -93,7 +95,9 @@ namespace
         "                     [--pegs (square pegs and pockets between the parts)] [--peg-size mm (default 4)]\n"
         "                     [--peg-length mm (default 4)] [--pegs-per-wall 1-8 (default 2)]\n"
         "                     [--pocket-wall mm (default 1.2; material kept around a pocket)]\n"
-        "                     [--check-assembly (only warn about parts that cannot be pushed in)]\n";
+        "                     [--check-assembly (only warn about parts that cannot be pushed in)]\n"
+        "                     [--cut-stuck (free parts that cannot be pushed in: cut them, trim what catches)]\n"
+        "                     [--guide (also write pictures of how to put the parts together, an HTML page)]\n";
 
     double ParseNumber(std::string_view text, double minimum, double maximum)
     {
@@ -132,6 +136,10 @@ namespace
                 else if (arg == "--resolution")
                 {
                     options.resolution = static_cast<int>(ParseNumber(next(), 16, 512));
+                }
+                else if (arg == "--scale")
+                {
+                    options.scale = ParseNumber(next(), 0.05, 20);
                 }
                 else if (arg == "--no-refine")
                 {
@@ -241,6 +249,14 @@ namespace
                 else if (arg == "--check-assembly")
                 {
                     options.jointOptions.checkAssembly = true;
+                }
+                else if (arg == "--cut-stuck")
+                {
+                    options.jointOptions.cutStuck = true;
+                }
+                else if (arg == "--guide")
+                {
+                    options.buildGuide = true;
                 }
                 else if (arg == "--debug")
                 {
@@ -397,6 +413,19 @@ namespace
             };
             std::cout << "Joints: " << joints.pegs.size() << " pegs, " << joints.removedVolume
                       << " mm^3 taken off the walls for the clearance\n";
+            for (const auto &cut : joints.cuts)
+            {
+                std::cout << "  cut so it can be pushed in:";
+                for (const auto piece : cut.pieces)
+                {
+                    std::cout << ' ' << names[piece];
+                }
+                std::cout << '\n';
+            }
+            if (joints.trimmedVolume > 0.0)
+            {
+                std::cout << "  " << joints.trimmedVolume << " mm^3 taken off inside, where parts caught on each other\n";
+            }
             for (const auto &peg : joints.pegs)
             {
                 std::cout << "  peg on " << names[peg.part] << ", pocket in " << names[peg.pocket] << ": "
@@ -458,6 +487,10 @@ namespace
                   << " colored parts, "
                   << (layout.mode == split::LayoutMode::Plates ? std::to_string(layout.plates.size()) + " plates)\n"
                                                                 : std::string("one object)\n"));
+        if (!result.buildGuide.empty())
+        {
+            std::cout << "Build guide: " << split::ToUtf8(result.buildGuide) << '\n';
+        }
         for (const auto &file : result.debugFiles)
         {
             std::cout << "  debug: " << split::ToUtf8(file) << '\n';
@@ -492,6 +525,39 @@ namespace
         return 0;
     }
 
+    // ------------------------------------------------------------------------------------------------------------
+    // --fit-test: a small plate with pegs and pockets of several clearances
+    // ------------------------------------------------------------------------------------------------------------
+
+    int RunFitTest(int argc, char **argv)
+    {
+        const auto parsed = ParseSplitOptions(argc, argv);
+        if (!parsed)
+        {
+            return 2;
+        }
+        split::FitTestOptions options;
+        options.output = parsed->output.empty() ? std::filesystem::path("fit_test.3mf") : parsed->output;
+        options.jointOptions = parsed->jointOptions;
+        options.layoutOptions = parsed->layoutOptions;
+        try
+        {
+            const auto result = split::WriteFitTest(options);
+            for (const auto &warning : result.layout.warnings)
+            {
+                std::cout << "warning: " << warning << '\n';
+            }
+            std::cout << "Fit test: " << split::ToUtf8(options.output) << "\nPrint it once per filament, push a peg into "
+                      << "each pocket and split with the --clearance written next to the one that holds it well.\n";
+        }
+        catch (const std::exception &error)
+        {
+            std::cerr << "Fit test failed: " << error.what() << '\n';
+            return 1;
+        }
+        return 0;
+    }
+
 } // anonymous namespace
 
 int main(int argc, char **argv)
@@ -504,6 +570,10 @@ int main(int argc, char **argv)
     if (argc >= 2 && std::string_view(argv[1]) == "--split")
     {
         return RunSplit(argc - 2, argv + 2);
+    }
+    if (argc >= 2 && std::string_view(argv[1]) == "--fit-test")
+    {
+        return RunFitTest(argc - 2, argv + 2);
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--meshes" && argc <= 3)
     {
@@ -529,6 +599,7 @@ int main(int argc, char **argv)
                  "Usage: Mfa3dSplitter [file.3mf]\n"
                  "       Mfa3dSplitter --meshes [file.3mf]\n"
                  "       Mfa3dSplitter --color-slices [file.3mf] [--output dir] [--resolution cells] [--paint-depth mm]\n"
+                 "       Mfa3dSplitter --fit-test [--output fit_test.3mf] [--printer name] [--peg-size mm] [--peg-length mm]\n"
                  "       Mfa3dSplitter --version\n"
               << SplitUsage;
     return 2;

@@ -9,7 +9,7 @@ It reads 3MF, glTF and GLB files. It can also run the color split, which is the 
 ```
 cmake -S . -B build -G Ninja
 cmake --build build --target MfaGui
-build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt]
+build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt] [--settings file]
 ```
 
 `MFA_BUILD_GUI` (default `ON`) turns the target off in the root CMake file.
@@ -33,22 +33,33 @@ build/executables/gui/MfaGui.exe [mesh.3mf] [--script commands.txt]
 2. Set the split options. They are the cli's options, with the cli's defaults:
    - **Resolution:** voxels along the longest side, 64-512; default 256.
    - **Smoothing:** wall smoothing in voxels; 0 turns it off.
-   - **Refine:** refine the color boundaries with random walks.
+   - **Refine color edges:** refine the color boundaries with random walks.
    - **Lay flat:** rest every part on its largest flat face on its plate (`--lay-flat`). Turning it on or off after a split lays the shown split out again in a few seconds and rewrites its 3MF, without splitting again.
    - **Outside up:** turn every part so the model's outside faces up and the walls and pegs face the bed
      (`--visible-side-up`). Works on a shown split like Lay flat. Turn on supports in the slicer. Parts that are visible
      from all around stay as modeled, or follow Lay flat.
    - **Printer:** the Bambu Lab printer to make the output for (`--printer`): its plate size and presets. "From file"
      keeps the printer of the opened project. Works on a shown split like Lay flat.
+   - **Size:** size of the split relative to the model (`--scale`), 25% to 400%, with the longest side next to it. Pegs
+     and clearance stay in mm.
    - **Clearance:** gap between the assembled parts, in mm (`--clearance`); default off.
    - **Pegs:** square pegs and matching pockets between the parts (`--pegs`). Turning it on sets a clearance of 0.2 mm if
      there is none yet. What does not fit is listed over the 3D view after the split.
+   - **Fit test** saves a small plate to print once per filament: a bar with a pocket for each clearance from 0.10 to
+     0.30 mm and two handles with a peg (`--fit-test`), for the chosen printer.
+   - **Free stuck parts:** parts that cannot be pushed in are cut and trimmed inside until they can (`--cut-stuck`).
+   - **Build guide:** also draws a picture of every step of putting the parts together (`--guide`). **Open guide** shows
+     it in the browser, and **Save split as...** saves it next to the 3MF.
+
+   **Remember settings** keeps all of them for the next start, in `%APPDATA%\MFA 3D Splitter\settings.txt` on Windows and
+   `~/.config/mfa3dsplitter/settings.txt` on Linux. It is off at first, and turning it off deletes the file.
+   **Defaults** sets everything back.
 3. Click **Split by color**. The split runs on a background thread, and the status line shows the current stage and the elapsed time. You can't open another file until it finishes.
 
    It takes about a minute for the 2M-triangle sample. A Debug build is slower, because only Manifold is optimized there.
 4. When it finishes, the split 3MF is loaded and shown on its plates, in the filament colors. It holds one colored object per piece. Each color has its own plate (or plates), as the slicer shows them: the plate grid, the bed size from the source project's printer (else 256 x 256 mm), parts packed in rows and centered.
 
-   The panel shows the number of colors, parts and plates, and the split time. Then:
+   The right panel shows the number of colors, parts, pegs and plates, and the split time. Then:
    - **Save split as...** copies the result where you choose. Until then it sits in `%TEMP%/MfaGui/<name>_split.3mf`.
    - **Show original** reopens the source file.
 
@@ -73,7 +84,7 @@ How a file is divided into parts and colored:
 - **Objects without colors:** they get a palette color.
 - **glTF:** shown as one part.
 
-The File section shows the number of colors and where they came from. Files load on a background thread, so the window stays responsive while a large or painted file is read.
+The Model section shows the number of colors and where they came from. Files load on a background thread, so the window stays responsive while a large or painted file is read.
 
 ## Test scripts
 

@@ -7,6 +7,7 @@
 #include <manifold/manifold.h>
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -32,6 +33,7 @@ namespace mfa::split
         manifold::Manifold solid;
         double volume = 0.0;      // mm^3
         double surfaceArea = 0.0; // mm^2 of the original outer surface this part carries
+        std::array<double, 3> wayOut{0, 0, 0}; // a direction known to lead out of the model; zero when unknown
     };
 
     struct PartReport

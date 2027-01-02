@@ -1,5 +1,6 @@
 #include "Split.hpp"
 
+#include "BuildGuide.hpp"
 #include "Printers.hpp"
 #include "ThreeMfWriter.hpp"
 
@@ -75,6 +76,13 @@ namespace mfa::split
         auto mesh = LoadLabeledMesh(options.input, options.mergeDeltaE, result.colorInput, options.maxColors);
         result.inputTriangles = mesh.triangles.size();
         result.palette = mesh.palette;
+        if (options.scale != 1.0)
+        {
+            for (auto &position : mesh.positions)
+            {
+                position = Scale(position, options.scale);
+            }
+        }
         timer.Stop();
 
         timer.Start("Repairing the mesh");
@@ -105,10 +113,13 @@ namespace mfa::split
         auto parts = ExtractParts(mesh, grid, options.partOptions, result.parts, options.log);
         timer.Stop();
 
-        if (options.jointOptions.IsEnabled())
+        auto jointOptions = options.jointOptions;
+        jointOptions.checkAssembly = jointOptions.checkAssembly || options.buildGuide; // the guide needs the order
+        if (jointOptions.IsEnabled())
         {
             timer.Start("Fitting the parts together");
-            AddJoints(parts, grid, result.parts.surfaceId, PartNames(parts, result.palette), options.jointOptions,
+            CutStuckParts(parts, grid, result.parts.surfaceId, jointOptions, result.joints, options.log);
+            AddJoints(parts, grid, result.parts.surfaceId, PartNames(parts, result.palette), jointOptions,
                       result.joints, options.log);
             timer.Stop();
         }
@@ -136,6 +147,15 @@ namespace mfa::split
         timer.Start("Writing the 3MF");
         WriteSplitModel(result.output, result.partSolids, result.palette, result.name, settings, result.layout);
         timer.Stop();
+
+        if (options.buildGuide)
+        {
+            timer.Start("Drawing the build guide");
+            result.buildGuide = BuildGuidePath(result.output);
+            WriteBuildGuide(result.buildGuide, result.partSolids, result.palette, result.joints, result.layout,
+                            result.name);
+            timer.Stop();
+        }
         return result;
     }
 
@@ -148,6 +168,12 @@ namespace mfa::split
         layout.warnings.insert(layout.warnings.end(), warnings.begin(), warnings.end());
         WriteSplitModel(result.output, result.partSolids, result.palette, result.name, settings, layout);
         result.layout = std::move(layout);
+        if (!result.buildGuide.empty())
+        {
+            // The parts may be on other plates now.
+            WriteBuildGuide(result.buildGuide, result.partSolids, result.palette, result.joints, result.layout,
+                            result.name);
+        }
     }
 
 } // namespace mfa::split

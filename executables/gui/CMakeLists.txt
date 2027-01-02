@@ -11,6 +11,8 @@ list(
     "${CMAKE_CURRENT_SOURCE_DIR}/MeshLoader.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/SplitJob.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/SplitJob.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SettingsStore.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SettingsStore.hpp"
 )
 
 add_executable(${EXECUTABLE} ${EXECUTABLE_RESOURCES})

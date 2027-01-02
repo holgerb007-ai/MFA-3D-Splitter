@@ -26,8 +26,13 @@ struct SplitSettings
     bool layFlat = false;       // Rest every part on its largest flat face on its plate
     bool visibleSideUp = false; // Turn the model's outside up and the walls with their pegs to the bed
     std::string printer{};      // mfa::split::Printer::name to make the output for; empty: the project's
+    double scale = 1.0;         // Size of the split relative to the model
     double clearance = 0.0;     // mm between the assembled parts; 0 turns it off
     bool pegs = false;          // Square pegs and matching pockets between the parts
+    bool cutStuck = false;      // Cut and trim parts that cannot be pushed in
+    bool buildGuide = false;    // Also write pictures of how the parts go together
+
+    bool operator==(SplitSettings const &) const = default;
 };
 
 struct SplitOutcome
@@ -49,6 +54,8 @@ struct SplitOutcome
     size_t colorCount = 0;
     size_t partCount = 0;
     size_t pegCount = 0;
+    std::string guidePath{};    // UTF-8; the build guide next to the 3MF, empty without one
+    std::vector<std::string> notes{}; // What was done to parts that could not be pushed in
     std::vector<std::string> warnings{}; // Pegs that do not fit, parts that cannot be pushed in, layout problems
     size_t inputTriangles = 0;
     double splitSeconds = 0.0;

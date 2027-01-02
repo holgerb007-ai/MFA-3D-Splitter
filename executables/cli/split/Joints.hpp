@@ -21,9 +21,10 @@ namespace mfa::split
         double pegLength = 4.0;       // mm the peg reaches into the other part
         std::size_t pegsPerWall = 2;  // at most this many between two parts
         double pocketWall = 1.2;      // mm of material kept around and behind every pocket
-        bool checkAssembly = false;   // only look for parts that cannot be pushed in (implied by the two above)
+        bool checkAssembly = false;   // only look for parts that cannot be pushed in (implied by the others)
+        bool cutStuck = false;        // cut and trim parts that cannot be pushed in (CutStuckParts)
 
-        [[nodiscard]] bool IsEnabled() const { return clearance > 0.0 || pegs || checkAssembly; }
+        [[nodiscard]] bool IsEnabled() const { return clearance > 0.0 || pegs || checkAssembly || cutStuck; }
     };
 
     struct Peg
@@ -45,14 +46,29 @@ namespace mfa::split
         double blockedShare = 0.0;  // share of the part's wall that catches on the others along `direction`
     };
 
+    // A part that could not be pushed in and was cut.
+    struct StuckCut
+    {
+        std::vector<std::size_t> pieces; // the parts it became
+    };
+
     struct JointReport
     {
         bool ran = false;
+        std::vector<StuckCut> cuts;      // from CutStuckParts
+        double trimmedVolume = 0.0;      // mm^3 CutStuckParts took off inside, where parts caught on others
         double removedVolume = 0.0;      // mm^3 taken off the walls for the clearance
         std::vector<Peg> pegs;
         std::vector<AssemblyStep> steps; // the part that is never taken out (the base) is not listed
         std::vector<std::string> warnings;
     };
+
+    // Frees parts that have no straight way out: takes off inside what catches, and cuts the part (or the one it catches
+    // on) along one or two planes where that shows less. The pieces follow each other in `parts`. Nothing changes when
+    // that does not help. Call it before AddJoints, which then gives the new faces their gap and pegs like any other
+    // wall.
+    void CutStuckParts(std::vector<Part> &parts, const VoxelGrid &grid, int surfaceId, const JointOptions &options,
+                       JointReport &report, const LogFunction &log);
 
     // Finds a straight way out for every part, opens the clearance along the walls and adds pegs and pockets.
     // The parts keep their order, and `names` (one per part) is used for the warnings. The pegs between a part and
@@ -60,5 +76,10 @@ namespace mfa::split
     void AddJoints(std::vector<Part> &parts, const VoxelGrid &grid, int surfaceId,
                    const std::vector<std::string> &names, const JointOptions &options, JointReport &report,
                    const LogFunction &log);
+
+    // A peg standing on `base`, and the pocket it goes into (reaching `root` mm to the other side of the base).
+    manifold::Manifold PegSolid(const Vec3 &base, const Vec3 &direction, double size, double length, double root);
+    manifold::Manifold PocketSolid(const Vec3 &base, const Vec3 &direction, double size, double length,
+                                   double clearance, double root);
 
 } // namespace mfa::split

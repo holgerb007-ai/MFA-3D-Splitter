@@ -1,10 +1,13 @@
 #include "Joints.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -671,7 +674,8 @@ namespace mfa::split
         // Looks for a direction in which `part` slides out of the parts still in place without catching on them.
         // Catching less than `tolerance` deep is ignored: the gap (or the voxel size) swallows it.
         WayOut FindWayOut(std::size_t part, const OwnerGrid &owners, const std::vector<std::uint8_t> &inPlace,
-                          const std::vector<Sample> &walls, const std::vector<Sample> &outer, double tolerance)
+                          const std::vector<Sample> &walls, const std::vector<Sample> &outer, double tolerance,
+                          const Vec3 &known)
         {
             // Rank by how well the walls face away from the direction of travel, and try the best ones for real.
             auto directions = CandidateDirections();
@@ -701,6 +705,11 @@ namespace mfa::split
             }
             std::sort(ranked.begin(), ranked.end());
             ranked.resize((std::min)(ranked.size(), std::size_t{32}));
+            if (Length(known) > 0.0)
+            {
+                ranked.insert(ranked.begin(), {0.0, directions.size()});
+                directions.push_back(known);
+            }
 
             const double step = owners.Pitch();
             const int steps = static_cast<int>(owners.Diagonal() / step);
@@ -778,8 +787,169 @@ namespace mfa::split
             return best;
         }
 
+        // All parts and the order they come out in.
+        struct Assembly
+        {
+            std::vector<Surface> surfaces;
+            std::unique_ptr<OwnerGrid> owners;
+            std::vector<std::vector<Sample>> walls, outer; // samples, per part
+            double tolerance = 0.0;
+            std::vector<AssemblyStep> steps;
+            std::vector<std::size_t> blockers; // per step: what it mostly catches on, or None
+            std::vector<double> catches;       // per part: the share of its wall that catches while all others are there
+            std::size_t gaps = 0;              // steps that leave the others in more pieces than before
+        };
+
+        // For each part, the parts it touches.
+        std::vector<std::vector<std::uint8_t>> Neighbors(const OwnerGrid &owners, const VoxelGrid &grid,
+                                                         std::size_t count)
+        {
+            std::vector<std::vector<std::size_t>> faces(count, std::vector<std::size_t>(count, 0));
+            for (int z = 0; z < grid.dims[2]; ++z)
+            {
+                for (int y = 0; y < grid.dims[1]; ++y)
+                {
+                    for (int x = 0; x < grid.dims[0]; ++x)
+                    {
+                        const auto a = owners.At(grid.Center(x, y, z));
+                        if (a >= count)
+                        {
+                            continue;
+                        }
+                        for (const auto &[i, j, k] : {std::array{1, 0, 0}, {0, 1, 0}, {0, 0, 1}})
+                        {
+                            const auto b = owners.At(grid.Center(x + i, y + j, z + k));
+                            if (b < count && b != a)
+                            {
+                                ++faces[a][b];
+                                ++faces[b][a];
+                            }
+                        }
+                    }
+                }
+            }
+            std::vector<std::vector<std::uint8_t>> touching(count, std::vector<std::uint8_t>(count, 0));
+            for (std::size_t a = 0; a < count; ++a)
+            {
+                for (std::size_t b = 0; b < count; ++b)
+                {
+                    touching[a][b] = static_cast<double>(faces[a][b]) * grid.pitch * grid.pitch > 1.0; // mm^2
+                }
+            }
+            return touching;
+        }
+
+        // Takes the parts out one at a time. Removing one never gets in the way of another, so any part that comes
+        // out may go first: if there is an order at all, this finds one. Among those that come out, the smallest whose
+        // absence leaves the others in one piece goes first, so nothing hangs in the air while the model is put
+        // together.
+        Assembly Analyze(const std::vector<Part> &parts, const VoxelGrid &grid, int surfaceId, double clearance)
+        {
+            Assembly assembly;
+            for (const auto &part : parts)
+            {
+                assembly.surfaces.push_back(ReadSurface(part.solid, surfaceId));
+            }
+            assembly.owners = std::make_unique<OwnerGrid>(grid, assembly.surfaces);
+            assembly.tolerance = clearance + 0.75 * grid.pitch;
+            std::vector<std::size_t> waiting;
+            std::vector<std::uint8_t> inPlace(parts.size(), 0);
+            for (std::size_t index = 0; index < parts.size(); ++index)
+            {
+                assembly.walls.push_back(SampleSurface(assembly.surfaces[index], true, 1500));
+                assembly.outer.push_back(SampleSurface(assembly.surfaces[index], false, 500));
+                if (!assembly.walls[index].empty()) // a separate shell in one color touches nothing
+                {
+                    waiting.push_back(index);
+                    inPlace[index] = 1;
+                }
+            }
+            std::sort(waiting.begin(), waiting.end(),
+                      [&](std::size_t a, std::size_t b) { return parts[a].volume < parts[b].volume; });
+            const auto touching = Neighbors(*assembly.owners, grid, parts.size());
+            // How many groups the parts in place form without `without`.
+            const auto groups = [&](std::size_t without)
+            {
+                std::size_t count = 0;
+                std::vector<std::uint8_t> seen(parts.size(), 0);
+                for (const auto start : waiting)
+                {
+                    if (start == without || seen[start])
+                    {
+                        continue;
+                    }
+                    ++count;
+                    std::vector<std::size_t> open{start};
+                    seen[start] = 1;
+                    while (!open.empty())
+                    {
+                        const auto at = open.back();
+                        open.pop_back();
+                        for (const auto next : waiting)
+                        {
+                            if (next != without && !seen[next] && touching[at][next])
+                            {
+                                seen[next] = 1;
+                                open.push_back(next);
+                            }
+                        }
+                    }
+                }
+                return count;
+            };
+
+            // A way out stays one when others leave, so each is looked for only once.
+            std::vector<std::optional<WayOut>> ways(parts.size());
+            assembly.catches.assign(parts.size(), 0.0);
+            while (waiting.size() > 1)
+            {
+                const auto before = groups(None);
+                std::size_t chosen = None, stuck = None;
+                for (std::size_t i = 0; i < waiting.size(); ++i)
+                {
+                    const auto part = waiting[i];
+                    if (!ways[part] || ways[part]->blocker != None)
+                    {
+                        ways[part] = FindWayOut(part, *assembly.owners, inPlace, assembly.walls[part],
+                                                assembly.outer[part], assembly.tolerance,
+                                                parts[part].wayOut);
+                        if (assembly.steps.empty())
+                        {
+                            assembly.catches[part] = ways[part]->blockedShare;
+                        }
+                    }
+                    if (ways[part]->blocker != None)
+                    {
+                        if (stuck == None || ways[part]->blockedShare < ways[waiting[stuck]]->blockedShare)
+                        {
+                            stuck = i;
+                        }
+                        continue;
+                    }
+                    if (chosen == None)
+                    {
+                        chosen = i;
+                    }
+                    if (groups(part) <= before)
+                    {
+                        chosen = i;
+                        break;
+                    }
+                }
+                chosen = chosen == None ? stuck : chosen;
+                const auto part = waiting[chosen];
+                const auto &way = *ways[part];
+                assembly.gaps += groups(part) > before ? 1 : 0;
+                assembly.steps.push_back({part, way.direction, way.blocker != None, way.blockedShare});
+                assembly.blockers.push_back(way.blocker);
+                waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(chosen));
+                inPlace[part] = 0;
+            }
+            return assembly;
+        }
+
         // ------------------------------------------------------------------------------------------------------------
-        // Pegs
+        // Cutting parts that are stuck
         // ------------------------------------------------------------------------------------------------------------
 
         struct PegFrame
@@ -803,6 +973,508 @@ namespace mfa::split
                 return Add(Add(base, Scale(axis, t)), Add(Scale(u, x), Scale(v, y)));
             }
         };
+
+        struct Plane
+        {
+            Vec3 normal{0, 0, 1};
+            double offset = 0.0;
+
+            [[nodiscard]] bool IsAbove(const Vec3 &point) const { return Dot(normal, point) > offset; }
+        };
+
+        // A piece of a part: where it is relative to the planes of its plan, and the way it leaves.
+        struct Region
+        {
+            std::vector<std::pair<Plane, bool>> sides; // the plane, and whether the piece is above it
+            Vec3 wayOut{0, 0, 1};
+
+            [[nodiscard]] bool Contains(const Vec3 &point) const
+            {
+                return std::all_of(sides.begin(), sides.end(),
+                                   [&](const auto &side) { return side.first.IsAbove(point) == side.second; });
+            }
+        };
+
+        // How to get a stuck part out: as it is or cut along one or two planes, and with what catches on the way taken
+        // off. The cost is 1 for 0.1% of the part's outer surface gone or 1% of its volume taken off inside.
+        struct Plan
+        {
+            std::size_t part = None;
+            std::vector<Region> pieces; // in the order they leave
+            double cost = 0.0;
+        };
+
+        class RescuePlanner
+        {
+        public:
+            RescuePlanner(std::size_t part, const Assembly &assembly, const VoxelGrid &grid,
+                          const std::vector<std::uint8_t> &inPlace, const JointOptions &options, double tolerance)
+                : mPart(part), mAssembly(assembly), mGrid(grid), mOptions(options), mObstacle(grid.count, 0),
+                  mDirections(CandidateDirections())
+            {
+                const auto &owners = *assembly.owners;
+                const auto inTheWay = [&](const Vec3 &point)
+                {
+                    const auto owner = owners.At(point);
+                    return owner < OwnerGrid::Reserved && owner != part && inPlace[owner];
+                };
+                for (int z = 0; z < grid.dims[2]; ++z)
+                {
+                    for (int y = 0; y < grid.dims[1]; ++y)
+                    {
+                        for (int x = 0; x < grid.dims[0]; ++x)
+                        {
+                            const auto center = grid.Center(x, y, z);
+                            const auto index = x * grid.strides[0] + y * grid.strides[1] + z * grid.strides[2];
+                            Vec3 offset{0, 0, 0};
+                            if (owners.At(center) == part)
+                            {
+                                int outside = 0;
+                                bool atWall = false;
+                                for (int side = 0; side < 6; ++side)
+                                {
+                                    offset = {0, 0, 0};
+                                    offset[side / 2] = side % 2 ? grid.pitch : -grid.pitch;
+                                    outside += owners.At(Add(center, offset)) == OwnerGrid::Empty;
+                                    atWall = atWall || inTheWay(Add(center, offset));
+                                }
+                                mVoxels.push_back({index, center, outside, atWall});
+                                continue;
+                            }
+                            // As in FindWayOut, what the gap or the voxels swallow is not in the way.
+                            bool deep = inTheWay(center);
+                            for (int side = 0; side < 6 && deep; ++side)
+                            {
+                                offset = {0, 0, 0};
+                                offset[side / 2] = side % 2 ? tolerance : -tolerance;
+                                deep = inTheWay(Add(center, offset));
+                            }
+                            mObstacle[index] = deep;
+                        }
+                    }
+                }
+                // Some of the voxels stand for all, most of them at the walls, where parts catch first: what each costs
+                // when the part leaves in each direction.
+                std::vector<std::pair<std::size_t, double>> chosen; // voxel, how many it stands for
+                for (const bool atWall : {true, false})
+                {
+                    const auto count = static_cast<std::size_t>(std::count_if(
+                        mVoxels.begin(), mVoxels.end(), [&](const Voxel &voxel) { return voxel.atWall == atWall; }));
+                    const auto stride = count / (atWall ? 1500 : 700) + 1;
+                    std::size_t seen = stride / 2;
+                    for (std::size_t i = 0; i < mVoxels.size(); ++i)
+                    {
+                        if (mVoxels[i].atWall == atWall && ++seen % stride == 0)
+                        {
+                            chosen.emplace_back(i, static_cast<double>(stride));
+                            mSamples.push_back(mVoxels[i].center);
+                        }
+                    }
+                }
+                const auto &surface = assembly.surfaces[part];
+                for (std::size_t triangle = 0; triangle < surface.triangles.size(); ++triangle)
+                {
+                    if (!surface.wall[triangle])
+                    {
+                        mOutside.emplace_back(surface.positions[surface.triangles[triangle][0]], surface.areas[triangle]);
+                        mOutsideArea += surface.areas[triangle];
+                    }
+                }
+                const double outsideArea = (std::max)(mOutsideArea, 1.0);
+                mCosts.resize(mDirections.size());
+                for (std::size_t d = 0; d < mDirections.size(); ++d)
+                {
+                    for (const auto &[index, count] : chosen)
+                    {
+                        const auto &voxel = mVoxels[index];
+                        const double cost = 100.0 / static_cast<double>(mVoxels.size()) +
+                                            1000.0 * voxel.outside * grid.pitch * grid.pitch / outsideArea;
+                        mCosts[d].push_back(
+                            IsCaught(voxel.center, mDirections[d]) ? static_cast<float>(cost * count) : 0.0f);
+                    }
+                }
+            }
+
+            // Without a cut: the part whole, with what catches taken off.
+            [[nodiscard]] Plan Whole() const
+            {
+                const auto [cost, way] = Leave(std::vector<std::uint8_t>(mSamples.size(), 1), {});
+                return {mPart, {{{}, way}}, cost};
+            }
+
+            // The best plans first.
+            [[nodiscard]] std::vector<Plan> Plans() const
+            {
+                const std::vector<std::uint8_t> all(mSamples.size(), 1);
+                std::vector<Plan> plans{Whole()};
+
+                struct Split
+                {
+                    Plane plane;
+                    std::vector<std::uint8_t> above, below;
+                    double line = 0.0; // the cost of the cut itself
+                    double cost = 0.0; // with both pieces leaving, the upper one first
+                    Vec3 first{}, second{};
+                };
+                std::vector<Split> splits;
+                for (const auto &plane : Planes())
+                {
+                    Split split{plane, all, all};
+                    for (std::size_t i = 0; i < mSamples.size(); ++i)
+                    {
+                        split.above[i] = plane.IsAbove(mSamples[i]);
+                        split.below[i] = !split.above[i];
+                    }
+                    split.line = CutCost(plane, {});
+                    const auto [above, first] = Leave(split.above, {plane.normal});
+                    const auto [below, second] = Leave(split.below, {});
+                    split.cost = split.line + above + below;
+                    split.first = first;
+                    split.second = second;
+                    plans.push_back({mPart, {{{{plane, true}}, first}, {{{plane, false}}, second}}, split.cost});
+                    splits.push_back(std::move(split));
+                }
+
+                // A second plane through either half of the most promising ones.
+                std::vector<std::size_t> order(splits.size());
+                std::iota(order.begin(), order.end(), std::size_t{0});
+                std::sort(order.begin(), order.end(),
+                          [&](std::size_t a, std::size_t b) { return splits[a].cost < splits[b].cost; });
+                order.resize((std::min)(order.size(), std::size_t{24}));
+                for (const auto index : order)
+                {
+                    const auto &one = splits[index];
+                    for (const bool upper : {true, false})
+                    {
+                        const auto &half = upper ? one.above : one.below;
+                        const std::vector<Vec3> away = upper ? std::vector<Vec3>{one.plane.normal} : std::vector<Vec3>{};
+                        const double rest = Leave(upper ? one.below : one.above,
+                                                  upper ? std::vector<Vec3>{} : std::vector<Vec3>{one.plane.normal}).first;
+                        for (const auto &two : splits)
+                        {
+                            if (one.line + two.line * 0.25 + rest >= one.cost)
+                            {
+                                continue;
+                            }
+                            auto first = half, second = half;
+                            for (std::size_t i = 0; i < half.size(); ++i)
+                            {
+                                first[i] &= two.above[i];
+                                second[i] &= two.below[i];
+                            }
+                            auto firstAway = away;
+                            firstAway.push_back(two.plane.normal);
+                            const auto [costFirst, wayFirst] = Leave(first, firstAway);
+                            if (one.line + two.line * 0.25 + rest + costFirst >= one.cost)
+                            {
+                                continue;
+                            }
+                            const auto [costSecond, waySecond] = Leave(second, away);
+                            const double cost = one.line + CutCost(two.plane, {{one.plane, upper}}) + rest + costFirst +
+                                                costSecond;
+                            if (cost >= one.cost)
+                            {
+                                continue;
+                            }
+                            Plan plan{mPart, {}, cost};
+                            const Region a{{{one.plane, upper}, {two.plane, true}}, wayFirst};
+                            const Region b{{{one.plane, upper}, {two.plane, false}}, waySecond};
+                            const Region other{{{one.plane, !upper}}, upper ? one.second : one.first};
+                            plan.pieces = upper ? std::vector{a, b, other} : std::vector{other, a, b};
+                            plans.push_back(std::move(plan));
+                        }
+                    }
+                }
+                std::sort(plans.begin(), plans.end(), [](const Plan &a, const Plan &b) { return a.cost < b.cost; });
+                return plans;
+            }
+
+            // The solids a plan makes of `solid`, each with its way out, and the volume taken off inside. Empty when the
+            // plan leaves crumbs or takes off too much.
+            [[nodiscard]] std::vector<std::pair<manifold::Manifold, Vec3>> Carry(const Plan &plan,
+                                                                                const manifold::Manifold &solid,
+                                                                                double &trimmed) const
+            {
+                constexpr double MostVolume = 0.1, MostOutside = 0.03; // shares of the part
+                const double volume = solid.Volume(), smallest = (std::max)(5.0, 0.01 * volume);
+                std::vector<std::pair<manifold::Manifold, Vec3>> pieces;
+                std::size_t visible = 0;
+                trimmed = 0.0;
+                for (const auto &region : plan.pieces)
+                {
+                    auto piece = solid;
+                    for (const auto &[plane, above] : region.sides)
+                    {
+                        const auto n = above ? plane.normal : Scale(plane.normal, -1.0);
+                        piece = piece.TrimByPlane({n[0], n[1], n[2]}, above ? plane.offset : -plane.offset);
+                    }
+                    const double before = piece.Volume();
+                    for (const auto &loose : piece.Decompose())
+                    {
+                        if (loose.Volume() > 0.01 && loose.Volume() < smallest)
+                        {
+                            return {}; // the plane cuts off a crumb
+                        }
+                    }
+                    if (const auto hollow = Hollow(region, visible))
+                    {
+                        piece = piece - *hollow;
+                    }
+                    double kept = 0.0;
+                    for (auto &part : piece.Decompose())
+                    {
+                        // What the hollows cut off is too thin to print.
+                        if (part.Volume() >= smallest)
+                        {
+                            kept += part.Volume();
+                            pieces.emplace_back(std::move(part), region.wayOut);
+                        }
+                    }
+                    trimmed += before - kept;
+                }
+                const double shown = static_cast<double>(visible) * mGrid.pitch * mGrid.pitch;
+                if (pieces.size() > 5 || trimmed > MostVolume * volume || shown > MostOutside * mOutsideArea)
+                {
+                    return {};
+                }
+                return pieces;
+            }
+
+        private:
+            struct Voxel
+            {
+                std::size_t index;
+                Vec3 center;
+                int outside; // faces on the outer surface
+                bool atWall; // next to a part in place
+            };
+
+            [[nodiscard]] bool IsCaught(const Vec3 &center, const Vec3 &direction) const
+            {
+                // In voxels, from the corner of the grid.
+                Vec3 at = Scale(Sub(center, mGrid.origin), 1.0 / mGrid.pitch);
+                while (true)
+                {
+                    at = Add(at, direction);
+                    std::size_t index = 0;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        if (at[axis] < 0.0 || at[axis] >= mGrid.dims[axis])
+                        {
+                            return false;
+                        }
+                        index += static_cast<std::size_t>(at[axis]) * mGrid.strides[axis];
+                    }
+                    if (mObstacle[index])
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            // The cheapest way out for some of the samples, among directions that do not point against any of `away`.
+            [[nodiscard]] std::pair<double, Vec3> Leave(const std::vector<std::uint8_t> &samples,
+                                                        const std::vector<Vec3> &away) const
+            {
+                std::pair<double, Vec3> best{std::numeric_limits<double>::infinity(), {0, 0, 1}};
+                double bestStraight = -1.0;
+                for (std::size_t d = 0; d < mDirections.size(); ++d)
+                {
+                    double straight = 1.0;
+                    for (const auto &normal : away)
+                    {
+                        straight = (std::min)(straight, Dot(normal, mDirections[d]));
+                    }
+                    if (straight < 0.0)
+                    {
+                        continue;
+                    }
+                    float sum = 0.0f;
+                    const auto *costs = mCosts[d].data();
+                    for (std::size_t i = 0; i < samples.size() && sum < best.first + 1e-3;)
+                    {
+                        for (const auto end = (std::min)(samples.size(), i + 128); i < end; ++i)
+                        {
+                            sum += costs[i] * static_cast<float>(samples[i]);
+                        }
+                    }
+                    // Pegs stand best on a cut that the piece leaves straight.
+                    if (sum < best.first - 1e-3 || (sum < best.first + 1e-3 && straight > bestStraight))
+                    {
+                        best = {sum, mDirections[d]};
+                        bestStraight = straight;
+                    }
+                }
+                return best;
+            }
+
+            [[nodiscard]] std::vector<Plane> Planes() const
+            {
+                std::vector<Plane> planes;
+                for (const auto &n : {Vec3{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, -1, 0}, {1, 0, 1}, {1, 0, -1},
+                                      {0, 1, 1}, {0, 1, -1}, {1, 1, 1}, {1, 1, -1}, {1, -1, 1}, {-1, 1, 1}})
+                {
+                    const auto normal = Normalized(n);
+                    std::vector<double> heights;
+                    for (const auto &sample : mSamples)
+                    {
+                        heights.push_back(Dot(sample, normal));
+                    }
+                    std::sort(heights.begin(), heights.end());
+                    for (std::size_t i = 1; i < 20 && !heights.empty(); ++i)
+                    {
+                        const double offset = heights[heights.size() * i / 20];
+                        planes.push_back({normal, offset});
+                        planes.push_back({Scale(normal, -1.0), -offset}); // the other half leaves first
+                    }
+                }
+                return planes;
+            }
+
+            // What a cut costs by itself: the line it draws on the outside, one more part, no room for a peg.
+            [[nodiscard]] double CutCost(const Plane &plane, const std::vector<std::pair<Plane, bool>> &within) const
+            {
+                const Region region{within, {}};
+                const double band = 1.5 * mGrid.pitch;
+                double line = 0.0;
+                for (const auto &[point, area] : mOutside)
+                {
+                    line += std::abs(Dot(point, plane.normal) - plane.offset) < band && region.Contains(point)
+                                ? area / (2.0 * band)
+                                : 0.0;
+                }
+                const double gap = (std::max)(0.15, mOptions.clearance);
+                const bool straight = std::abs(plane.normal[0]) + std::abs(plane.normal[1]) + std::abs(plane.normal[2]) < 1.01;
+                return 3.0 + 1000.0 * gap * line / (std::max)(mOutsideArea, 1.0) + (straight ? 0.0 : 0.5) + (mOptions.pegs && !HasRoomForPeg(plane, region) ? 4.0 : 0.0);
+            }
+
+            [[nodiscard]] bool HasRoomForPeg(const Plane &plane, const Region &region) const
+            {
+                const PegFrame frame(plane.normal);
+                const double around = 0.5 * mOptions.pegSize + mOptions.clearance + mOptions.pocketWall;
+                const double deep = mOptions.pegLength + mOptions.clearance + mOptions.pocketWall;
+                for (const auto &sample : mSamples)
+                {
+                    const double above = Dot(sample, plane.normal) - plane.offset;
+                    if (std::abs(above) > 3.0 * mGrid.pitch || !region.Contains(sample))
+                    {
+                        continue;
+                    }
+                    bool fits = true;
+                    for (const double t : {-1.0, 0.0, deep})
+                    {
+                        for (const auto &[x, y] : {std::pair{0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0},
+                                                   {-1.0, 1.0}, {1.0, 0.0}, {-1.0, 0.0}, {0.0, 1.0}, {0.0, -1.0}})
+                        {
+                            fits = fits && mAssembly.owners->At(frame.At(sample, x * around, y * around, t - above)) == mPart;
+                        }
+                    }
+                    if (fits)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // What of a piece catches on its way out, as a solid. Counts the faces that show in `visible`.
+            [[nodiscard]] std::optional<manifold::Manifold> Hollow(const Region &region, std::size_t &visible) const
+            {
+                std::vector<float> caught(mGrid.count, 0.0f);
+                Bounds bounds;
+                for (const auto &voxel : mVoxels)
+                {
+                    if (region.Contains(voxel.center) && IsCaught(voxel.center, region.wayOut))
+                    {
+                        caught[voxel.index] = 1.0f;
+                        bounds.Add(voxel.center);
+                        visible += static_cast<std::size_t>(voxel.outside);
+                    }
+                }
+                if (bounds.IsEmpty())
+                {
+                    return std::nullopt;
+                }
+                // Blurred by one voxel along each axis, or the hollow would have the voxels' steps.
+                std::array<int, 3> low{}, high{};
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const auto cell = [&](double at)
+                    { return static_cast<int>(std::floor((at - mGrid.origin[axis]) / mGrid.pitch)); };
+                    low[axis] = (std::max)(0, cell(bounds.min[axis]) - 1);
+                    high[axis] = (std::min)(mGrid.dims[axis] - 1, cell(bounds.max[axis]) + 1);
+                }
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const auto step = mGrid.strides[axis];
+                    const auto before = caught;
+                    for (int z = low[2]; z <= high[2]; ++z)
+                    {
+                        for (int y = low[1]; y <= high[1]; ++y)
+                        {
+                            for (int x = low[0]; x <= high[0]; ++x)
+                            {
+                                const std::array<int, 3> cell{x, y, z};
+                                const auto at = x * mGrid.strides[0] + y * mGrid.strides[1] + z * mGrid.strides[2];
+                                caught[at] = (before[at] + (cell[axis] > 0 ? before[at - step] : 0.0f) +
+                                              (cell[axis] + 1 < mGrid.dims[axis] ? before[at + step] : 0.0f)) /
+                                             3.0f;
+                            }
+                        }
+                    }
+                }
+                const double margin = 3.0 * mGrid.pitch;
+                return manifold::Manifold::LevelSet(
+                    [&](manifold::vec3 p)
+                    {
+                        int first[3];
+                        double f[3];
+                        for (int axis = 0; axis < 3; ++axis)
+                        {
+                            const double cell = (p[axis] - mGrid.origin[axis]) / mGrid.pitch - 0.5;
+                            first[axis] = static_cast<int>(std::floor(cell));
+                            f[axis] = cell - first[axis];
+                        }
+                        double value = 0.0;
+                        for (int corner = 0; corner < 8; ++corner)
+                        {
+                            double weight = 1.0;
+                            std::size_t index = 0;
+                            bool inside = true;
+                            for (int axis = 0; axis < 3; ++axis)
+                            {
+                                const int step = corner >> axis & 1, cell = first[axis] + step;
+                                weight *= step ? f[axis] : 1.0 - f[axis];
+                                inside = inside && cell >= 0 && cell < mGrid.dims[axis];
+                                index += inside ? static_cast<std::size_t>(cell) * mGrid.strides[axis] : 0;
+                            }
+                            value += inside ? weight * caught[index] : 0.0;
+                        }
+                        // A flat side of what catches is at 1/2; a bit more comes off, which helps the piece out. Just
+                        // below zero outside, for the reason given in PartExtraction.cpp.
+                        return (std::max)(value - 0.2, -0.05);
+                    },
+                    {{bounds.min[0] - margin, bounds.min[1] - margin, bounds.min[2] - margin},
+                     {bounds.max[0] + margin, bounds.max[1] + margin, bounds.max[2] + margin}},
+                    mGrid.pitch);
+            }
+
+            std::size_t mPart;
+            const Assembly &mAssembly;
+            const VoxelGrid &mGrid;
+            const JointOptions &mOptions;
+            std::vector<std::uint8_t> mObstacle; // per voxel of the grid
+            std::vector<Vec3> mDirections;
+            std::vector<Voxel> mVoxels;              // of the part
+            std::vector<Vec3> mSamples;              // some of them
+            std::vector<std::vector<float>> mCosts;  // per direction and sample; 0 when it leaves freely
+            std::vector<std::pair<Vec3, double>> mOutside; // the outer surface: a corner and the area of each triangle
+            double mOutsideArea = 0.0;
+        };
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Pegs
+        // ------------------------------------------------------------------------------------------------------------
 
         // A box around the peg's axis, its last `chamfer` mm tapered.
         manifold::Manifold PegBox(const PegFrame &frame, const Vec3 &base, double half, double from, double to,
@@ -1023,6 +1695,245 @@ namespace mfa::split
         }
     } // namespace
 
+    manifold::Manifold PegSolid(const Vec3 &base, const Vec3 &direction, double size, double length, double root)
+    {
+        return PegBox(PegFrame(direction), base, 0.5 * size, -root, length, (std::min)(0.5, 0.125 * size));
+    }
+
+    manifold::Manifold PocketSolid(const Vec3 &base, const Vec3 &direction, double size, double length,
+                                   double clearance, double root)
+    {
+        return PegBox(PegFrame(direction), base, 0.5 * size + clearance, -root, length + clearance, 0.0);
+    }
+
+    void CutStuckParts(std::vector<Part> &parts, const VoxelGrid &grid, int surfaceId, const JointOptions &options,
+                       JointReport &report, const LogFunction &log)
+    {
+        if (!options.cutStuck || parts.size() < 2)
+        {
+            return;
+        }
+        constexpr int MaxRounds = 6;
+        struct State
+        {
+            std::vector<Part> parts;
+            std::vector<StuckCut> cuts;
+            std::vector<std::pair<Part, double>> whole; // per cut: the part before it, and what was trimmed with it
+            double trimmedVolume = 0.0;
+        };
+        const auto stuckParts = [](const Assembly &assembly)
+        { return std::count_if(assembly.steps.begin(), assembly.steps.end(), [](const auto &s) { return s.blocked; }); };
+
+        State now{parts, {}, {}, 0.0}, best = now;
+        auto assembly = Analyze(now.parts, grid, surfaceId, options.clearance);
+        const auto trouble = [&] { return std::pair<std::size_t, std::size_t>(stuckParts(assembly), assembly.gaps); };
+        auto least = trouble();
+        if (least == std::pair<std::size_t, std::size_t>(0, 0))
+        {
+            return;
+        }
+        const auto review = [&]
+        {
+            assembly = Analyze(now.parts, grid, surfaceId, options.clearance);
+            if (trouble() < least)
+            {
+                least = trouble();
+                best = now;
+            }
+        };
+
+        // A detail that only just catches would have to go in early, with its neighbors built around it. Trim those
+        // first, so that they can go in last. What does not show is enough here.
+        {
+            const std::vector<std::uint8_t> all = [&]
+            {
+                std::vector<std::uint8_t> touching(now.parts.size());
+                for (std::size_t index = 0; index < touching.size(); ++index)
+                {
+                    touching[index] = !assembly.walls[index].empty();
+                }
+                return touching;
+            }();
+            bool changed = false;
+            for (std::size_t part = 0; part < now.parts.size(); ++part)
+            {
+                if (assembly.catches[part] < 0.01 || assembly.catches[part] > 0.1)
+                {
+                    continue;
+                }
+                const RescuePlanner planner(part, assembly, grid, all, options, options.clearance + 0.5 * grid.pitch);
+                const auto plan = planner.Whole();
+                double trimmed = 0.0;
+                if (plan.cost > 6.0)
+                {
+                    continue;
+                }
+                auto made = planner.Carry(plan, now.parts[part].solid, trimmed);
+                if (made.size() == 1)
+                {
+                    now.parts[part].solid = made[0].first;
+                    now.parts[part].volume = now.parts[part].solid.Volume();
+                    now.parts[part].wayOut = made[0].second;
+                    now.trimmedVolume += trimmed;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                review();
+            }
+        }
+        for (int round = 0; round < MaxRounds && stuckParts(assembly) > 0; ++round)
+        {
+            if (log)
+            {
+                log("  freeing parts that cannot be pushed in");
+            }
+            // The first step that is stuck, with everything that is still in place then.
+            std::vector<std::uint8_t> inPlace(now.parts.size(), 0);
+            for (std::size_t index = 0; index < now.parts.size(); ++index)
+            {
+                inPlace[index] = !assembly.walls[index].empty();
+            }
+            std::size_t step = 0;
+            for (; !assembly.steps[step].blocked; ++step)
+            {
+                inPlace[assembly.steps[step].part] = 0;
+            }
+
+            // Work on the part itself or on what it catches on, whichever shows less.
+            // The voxels are a rough measure: when a round was not enough, the next one leaves less to them.
+            const double tolerance = options.clearance + (std::max)(0.2, 0.75 - 0.15 * round) * grid.pitch;
+            const RescuePlanner stuck(assembly.steps[step].part, assembly, grid, inPlace, options, tolerance);
+            const RescuePlanner blocker(assembly.blockers[step], assembly, grid, inPlace, options, tolerance);
+            auto plans = stuck.Plans();
+            for (auto &plan : blocker.Plans())
+            {
+                plans.push_back(std::move(plan));
+            }
+            std::stable_sort(plans.begin(), plans.end(), [](const Plan &a, const Plan &b) { return a.cost < b.cost; });
+            std::vector<std::pair<manifold::Manifold, Vec3>> solids;
+            std::size_t part = None;
+            double trimmed = 0.0;
+            // The first plan whose pieces stay whole when the clearance is taken off them, else the first that works.
+            const auto staysWhole = [&](const manifold::Manifold &solid)
+            {
+                if (options.clearance <= 0.0)
+                {
+                    return true;
+                }
+                const auto shaved =
+                    ShaveWalls(solid, ReadSurface(solid, surfaceId), 0.5 * options.clearance, grid.pitch).Decompose();
+                return std::count_if(shaved.begin(), shaved.end(),
+                                     [](const auto &piece) { return piece.Volume() > 1.0; }) == 1;
+            };
+            int carried = 0;
+            for (std::size_t index = 0; index < plans.size() && index < 40 && carried < 6; ++index)
+            {
+                double off = 0.0;
+                const auto &plan = plans[index];
+                auto made = (plan.part == assembly.steps[step].part ? stuck : blocker)
+                                .Carry(plan, now.parts[plan.part].solid, off);
+                if (made.empty() || (round > 0 && made.size() == 1 && off < 1e-6)) // that would be the same again
+                {
+                    continue;
+                }
+                ++carried;
+                const bool whole = std::all_of(made.begin(), made.end(),
+                                               [&](const auto &piece) { return staysWhole(piece.first); });
+                if (whole || solids.empty())
+                {
+                    solids = std::move(made);
+                    part = plan.part;
+                    trimmed = off;
+                }
+                if (whole)
+                {
+                    break;
+                }
+            }
+            if (solids.empty())
+            {
+                break;
+            }
+
+            std::vector<Part> pieces;
+            StuckCut cut;
+            for (auto &[solid, wayOut] : solids)
+            {
+                const auto surface = ReadSurface(solid, surfaceId);
+                const double area = std::accumulate(surface.areas.begin(), surface.areas.end(), 0.0);
+                cut.pieces.push_back(part + pieces.size());
+                pieces.push_back({now.parts[part].label, solid, solid.Volume(), area - surface.wallArea, wayOut});
+            }
+            // What follows the part moves back; one that is cut again is replaced by its pieces.
+            for (auto &earlier : now.cuts)
+            {
+                std::vector<std::size_t> moved;
+                for (const auto index : earlier.pieces)
+                {
+                    for (std::size_t k = 0; k < (index == part ? pieces.size() : 1); ++k)
+                    {
+                        moved.push_back(index + k + (index > part ? pieces.size() - 1 : 0));
+                    }
+                }
+                earlier.pieces = std::move(moved);
+            }
+            if (pieces.size() > 1)
+            {
+                now.cuts.push_back(cut);
+                now.whole.emplace_back(now.parts[part], trimmed);
+            }
+            now.trimmedVolume += trimmed;
+            now.parts.erase(now.parts.begin() + static_cast<std::ptrdiff_t>(part));
+            now.parts.insert(now.parts.begin() + static_cast<std::ptrdiff_t>(part),
+                             std::make_move_iterator(pieces.begin()), std::make_move_iterator(pieces.end()));
+
+            review();
+        }
+
+        // An early cut may turn out to be needless once the later ones are made: put such parts back together.
+        for (std::size_t index = best.cuts.size(); index-- > 0;)
+        {
+            const auto &pieces = best.cuts[index].pieces;
+            const auto first = pieces.front(), more = pieces.size() - 1;
+            const bool cutAgain = std::count_if(best.cuts.begin(), best.cuts.end(),
+                                                [&](const StuckCut &cut)
+                                                {
+                                                    return std::find_first_of(cut.pieces.begin(), cut.pieces.end(),
+                                                                              pieces.begin(), pieces.end()) !=
+                                                           cut.pieces.end();
+                                                }) > 1;
+            if (cutAgain)
+            {
+                continue;
+            }
+            now = best;
+            now.parts[first] = best.whole[index].first;
+            now.parts.erase(now.parts.begin() + static_cast<std::ptrdiff_t>(first + 1),
+                            now.parts.begin() + static_cast<std::ptrdiff_t>(first + 1 + more));
+            now.trimmedVolume -= best.whole[index].second;
+            now.cuts.erase(now.cuts.begin() + static_cast<std::ptrdiff_t>(index));
+            now.whole.erase(now.whole.begin() + static_cast<std::ptrdiff_t>(index));
+            for (auto &cut : now.cuts)
+            {
+                for (auto &piece : cut.pieces)
+                {
+                    piece -= piece > first ? more : 0;
+                }
+            }
+            assembly = Analyze(now.parts, grid, surfaceId, options.clearance);
+            if (trouble() <= least)
+            {
+                least = trouble();
+                best = std::move(now);
+            }
+        }
+        parts = std::move(best.parts);
+        report.cuts = std::move(best.cuts);
+        report.trimmedVolume = best.trimmedVolume;
+    }
+
     void AddJoints(std::vector<Part> &parts, const VoxelGrid &grid, int surfaceId,
                    const std::vector<std::string> &names, const JointOptions &options, JointReport &report,
                    const LogFunction &log)
@@ -1045,62 +1956,25 @@ namespace mfa::split
                                       "0.15 to 0.2 mm suits most printers.");
         }
 
-        std::vector<Surface> surfaces;
-        for (const auto &part : parts)
-        {
-            surfaces.push_back(ReadSurface(part.solid, surfaceId));
-        }
-        OwnerGrid owners(grid, surfaces);
-
-        // Take the parts out one at a time. Removing one never gets in the way of another, so any part that comes
-        // out may go first: if there is an order at all, this finds one.
         say("looking for a way to put the parts together");
-        const double tolerance = options.clearance + 0.75 * grid.pitch;
-        std::vector<std::vector<Sample>> walls, outer;
-        std::vector<std::size_t> waiting;
+        auto assembly = Analyze(parts, grid, surfaceId, options.clearance);
+        const auto &surfaces = assembly.surfaces;
+        auto &owners = *assembly.owners;
+        const auto &walls = assembly.walls;
         std::vector<std::uint8_t> inPlace(parts.size(), 0);
-        for (std::size_t index = 0; index < parts.size(); ++index)
+        report.steps = assembly.steps;
+        for (std::size_t index = 0; index < report.steps.size(); ++index)
         {
-            walls.push_back(SampleSurface(surfaces[index], true, 1500));
-            outer.push_back(SampleSurface(surfaces[index], false, 500));
-            if (!walls[index].empty()) // a separate shell in one color touches nothing
-            {
-                waiting.push_back(index);
-                inPlace[index] = 1;
-            }
-        }
-        std::sort(waiting.begin(), waiting.end(),
-                  [&](std::size_t a, std::size_t b) { return parts[a].volume < parts[b].volume; });
-        while (waiting.size() > 1)
-        {
-            std::size_t chosen = None;
-            WayOut chosenWay;
-            for (std::size_t i = 0; i < waiting.size(); ++i)
-            {
-                const auto part = waiting[i];
-                const auto way = FindWayOut(part, owners, inPlace, walls[part], outer[part], tolerance);
-                if (chosen == None || way.blockedShare < chosenWay.blockedShare)
-                {
-                    chosen = i;
-                    chosenWay = way;
-                }
-                if (way.blocker == None)
-                {
-                    break;
-                }
-            }
-            const auto part = waiting[chosen];
-            const bool blocked = chosenWay.blocker != None;
-            report.steps.push_back({part, chosenWay.direction, blocked, chosenWay.blockedShare});
-            if (blocked)
+            const auto &step = report.steps[index];
+            if (step.blocked)
             {
                 report.warnings.push_back(
-                    names[part] + " cannot be pushed in: in the best direction, " +
-                    Format(100.0 * chosenWay.blockedShare, 0) + "% of its wall catches, mostly on " +
-                    names[chosenWay.blocker] + ". Recolor the model there, or cut one of the two in half.");
+                    names[step.part] + " cannot be pushed in: in the best direction, " +
+                    Format(100.0 * step.blockedShare, 0) + "% of its wall catches, mostly on " +
+                    names[assembly.blockers[index]] + ". " +
+                    (options.cutStuck ? "No cut was found that helps. Recolor the model there."
+                                      : "Recolor the model there, or cut one of the two in half."));
             }
-            waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(chosen));
-            inPlace[part] = 0;
         }
 
         // The solids as they were cut, to check the pegs against.
@@ -1220,12 +2094,9 @@ namespace mfa::split
                     }
                     for (const auto &[peg, root] : pegs)
                     {
-                        const PegFrame frame(peg.direction);
-                        const double half = 0.5 * peg.size;
-                        parts[peg.part].solid += PegBox(frame, peg.base, half, -root, peg.length,
-                                                        (std::min)(0.5, 0.25 * half));
-                        parts[peg.pocket].solid -= PegBox(frame, peg.base, half + options.clearance, -root,
-                                                          peg.length + options.clearance, 0.0);
+                        parts[peg.part].solid += PegSolid(peg.base, peg.direction, peg.size, peg.length, root);
+                        parts[peg.pocket].solid -= PocketSolid(peg.base, peg.direction, peg.size, peg.length,
+                                                               options.clearance, root);
                         report.pegs.push_back(peg);
                     }
                 }

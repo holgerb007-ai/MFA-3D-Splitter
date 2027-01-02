@@ -1,10 +1,15 @@
 // Splits small two-color models, adds clearance and pegs, and measures the results on the exact solids.
 #include "split/Joints.hpp"
 #include "split/Layout.hpp"
+#include "split/BuildGuide.hpp"
+#include "split/FitTest.hpp"
 #include "split/Printers.hpp"
+#include "split/Split.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -97,7 +102,8 @@ namespace
         outcome.before = ExtractParts(mesh, grid, PartOptions{}, partReport, {});
         outcome.after = outcome.before;
         outcome.surfaceId = partReport.surfaceId;
-        AddJoints(outcome.after, grid, partReport.surfaceId, PartNames(outcome.before, mesh.palette), options,
+        CutStuckParts(outcome.after, grid, outcome.surfaceId, options, outcome.report, {});
+        AddJoints(outcome.after, grid, partReport.surfaceId, PartNames(outcome.after, mesh.palette), options,
                   outcome.report, {});
         for (const auto &warning : outcome.report.warnings)
         {
@@ -202,6 +208,121 @@ namespace
         Check(outcome.report.steps.size() == 1 && outcome.report.steps[0].blocked, "found to be locked", 1);
         Check(outcome.report.pegs.empty(), "no pegs", double(outcome.report.pegs.size()));
         Check(outcome.report.warnings.size() == 2, "warned", double(outcome.report.warnings.size()));
+    }
+
+    // Takes the parts out in the order of the report, a little at a time, and returns the largest volume in which one
+    // ever runs into those still in place.
+    double WorstOverlap(const std::vector<Part> &parts, const JointReport &report, double distance, bool print)
+    {
+        std::vector<std::uint8_t> inPlace(parts.size(), 1);
+        double worst = 0.0;
+        for (const auto &step : report.steps)
+        {
+            inPlace[step.part] = 0;
+            std::vector<manifold::Manifold> others;
+            for (std::size_t other = 0; other < parts.size(); ++other)
+            {
+                if (inPlace[other])
+                {
+                    others.push_back(parts[other].solid);
+                }
+            }
+            const auto rest = manifold::Manifold::BatchBoolean(others, manifold::OpType::Add);
+            double most = 0.0;
+            for (const double share : {0.0, 0.01, 0.02, 0.04, 0.07, 0.12, 0.2, 0.3, 0.45, 0.7, 1.0})
+            {
+                const auto d = Scale(step.direction, share * distance);
+                most = (std::max)(most, Overlap(parts[step.part].solid.Translate({d[0], d[1], d[2]}), rest));
+            }
+            if (print)
+            {
+                std::cout << "    part " << step.part << (step.blocked ? " (stuck)" : "") << ": " << most << " mm^3\n";
+            }
+            worst = (std::max)(worst, most);
+        }
+        return worst;
+    }
+
+    void TestStuck()
+    {
+        // The band of TestLocked again: cut, it comes off.
+        JointOptions options;
+        options.clearance = 0.2;
+        options.pegs = true;
+        options.cutStuck = true;
+        const auto outcome =
+            Run(MakeModel({2, 2, 2}, {40, 40, 40}, 25, [](const Vec3 &p) { return std::abs(p[2]) < 4.0; }), options);
+        Check(outcome.report.cuts.size() == 1, "one part cut", double(outcome.report.cuts.size()));
+        Check(outcome.after.size() > outcome.before.size(), "more parts than before", double(outcome.after.size()));
+        for (const auto &step : outcome.report.steps)
+        {
+            Check(!step.blocked, "comes out", double(step.part));
+        }
+        const double volume = [](const auto &parts)
+        {
+            double sum = 0.0;
+            for (const auto &part : parts)
+            {
+                sum += part.volume;
+            }
+            return sum;
+        }(outcome.before);
+        Check(outcome.report.trimmedVolume < 0.01 * volume, "little taken off inside, mm^3", outcome.report.trimmedVolume);
+        // FindWayOut lets less than a voxel (here 0.5 mm) catch.
+        const double overlap = WorstOverlap(outcome.after, outcome.report, 60, false);
+        Check(overlap < 0.001 * volume, "nothing but that in the way, mm^3", overlap);
+
+        // What is not stuck stays whole.
+        const auto bar = Run(MakeModel(BarSize, BarCells, 0, RightHalf), options);
+        Check(bar.after.size() == 2 && bar.report.cuts.empty(), "the bar is not cut", double(bar.after.size()));
+    }
+
+    void TestFitTest()
+    {
+        FitTestOptions options;
+        options.output = std::filesystem::temp_directory_path() / "mfa_fit_test.3mf";
+        options.layoutOptions.printer = "P1P";
+        const auto result = WriteFitTest(options);
+        Check(result.parts.size() == 3 && result.layout.plates.size() == 1, "a bar and two handles on one plate",
+              double(result.parts.size()));
+        const double bar = result.parts[0].solid.Decompose().size();
+        Check(bar == 1, "the bar and its digits are one piece", bar);
+        Check(std::filesystem::file_size(options.output) > 0, "file written", 0);
+        // The pegs fit their pockets with exactly the gap that is written there.
+        const Vec3 up{0, 0, 1}, base{0, 0, 0};
+        for (const double clearance : options.clearances)
+        {
+            const auto pocket = PocketSolid(base, up, 4, 4, clearance, 1);
+            const auto peg = PegSolid(base, up, 4, 4, 0);
+            Check((peg - pocket).Volume() < 1e-9, "peg goes in", clearance);
+            Check(pocket.Volume() > 16.0 * 5.0, "with room around it, mm^3", pocket.Volume());
+        }
+        std::filesystem::remove(options.output);
+    }
+
+    void TestGuide()
+    {
+        JointOptions options;
+        options.clearance = 0.2;
+        options.pegs = true;
+        const auto outcome = Run(MakeModel(BarSize, BarCells, 0, RightHalf), options);
+        const std::vector<Rgb> palette{{255, 255, 255}, {200, 0, 0}};
+        const auto layout = PlanLayout(outcome.after, palette, BedArea{}, {}, outcome.surfaceId);
+        const auto path = std::filesystem::temp_directory_path() / "mfa_guide.html";
+        WriteBuildGuide(path, outcome.after, palette, outcome.report, layout, "a <bar>");
+        std::ifstream file(path);
+        const std::string html{std::istreambuf_iterator<char>(file), {}};
+        std::size_t pictures = 0;
+        for (auto at = html.find("<img"); at != std::string::npos; at = html.find("<img", at + 1))
+        {
+            ++pictures;
+        }
+        Check(pictures == 3, "the model, the first part and one step", double(pictures));
+        Check(html.find("a &lt;bar>") != std::string::npos || html.find("a &lt;bar&gt;") != std::string::npos,
+              "the name is escaped", 0);
+        Check(BuildGuidePath("x/model_split.3mf").filename() == "model_split_guide.html", "file name", 0);
+        file.close();
+        std::filesystem::remove(path);
     }
 
     void TestSmall()
@@ -315,8 +436,20 @@ int main(int argc, char **argv)
 {
     const std::map<std::string_view, void (*)()> cases{{"off", TestOff},       {"gap", TestGap},
                                                       {"pegs", TestPegs},     {"curved", TestCurved},
-                                                      {"locked", TestLocked}, {"small", TestSmall},
+                                                      {"locked", TestLocked}, {"stuck", TestStuck}, {"fittest", TestFitTest},
+                                                      {"guide", TestGuide}, {"small", TestSmall},
                                                       {"sideup", TestSideUp}, {"bed", TestBed}, {"printer", TestPrinter}};
+    if (argc == 3 && std::string_view(argv[1]) == "assemble")
+    {
+        // Not one of the tests: splits a file with everything on and takes the result apart again.
+        SplitOptions options;
+        options.input = argv[2];
+        options.output = std::filesystem::temp_directory_path() / "mfa_assemble.3mf";
+        options.jointOptions = {.clearance = 0.2, .pegs = true, .cutStuck = true};
+        const auto result = RunSplit(options);
+        std::cout << "worst overlap " << WorstOverlap(result.partSolids, result.joints, 90, true) << " mm^3\n";
+        return 0;
+    }
     for (const auto &[name, run] : cases)
     {
         if (argc < 2 || name == argv[1])

@@ -86,6 +86,7 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         options.input = std::filesystem::u8path(inputPath);
         options.output = std::filesystem::u8path(outputPath);
         options.resolution = settings.resolution;
+        options.scale = settings.scale;
         options.refine = settings.refine;
         options.partOptions.wallSmoothing = settings.wallSmoothing;
         options.layoutOptions.layFlat = settings.layFlat;
@@ -93,6 +94,8 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         options.layoutOptions.printer = settings.printer;
         options.jointOptions.clearance = settings.clearance;
         options.jointOptions.pegs = settings.pegs;
+        options.jointOptions.cutStuck = settings.cutStuck;
+        options.buildGuide = settings.buildGuide;
         // Called on this thread; the UI thread reads the latest line through Stage().
         options.log = [this](std::string const & message) -> void { SetStage(message); };
 
@@ -104,11 +107,43 @@ void SplitJob::Run(std::string const & inputPath, std::string const & outputPath
         outcome.partCount = result->partSummaries.size();
         outcome.inputTriangles = result->inputTriangles;
         outcome.pegCount = result->joints.pegs.size();
-        outcome.warnings = result->joints.warnings;
+        // One line for all the walls without a peg: small details have many of them, and they would hide the rest.
+        size_t withoutPeg = 0;
+        for (auto const & warning : result->joints.warnings)
+        {
+            withoutPeg += warning.starts_with("No peg fits between ") ? 1 : 0;
+        }
+        for (auto const & warning : result->joints.warnings)
+        {
+            if (withoutPeg < 3 || warning.starts_with("No peg fits between ") == false)
+            {
+                outcome.warnings.push_back(warning);
+            }
+        }
+        if (withoutPeg >= 3)
+        {
+            outcome.warnings.push_back("No peg fits at " + std::to_string(withoutPeg) +
+                                       " walls: they are too small, too steep or too close to the outside. Glue the "
+                                       "parts there, or make the model bigger.");
+        }
         outcome.warnings.insert(outcome.warnings.end(), result->layout.warnings.begin(), result->layout.warnings.end());
         outcome.result = result;
         outcome.layout = result->layout;
         outcome.partNames = mfa::split::PartNames(result->partSolids, result->palette);
+        outcome.guidePath = result->buildGuide.empty() ? "" : mfa::split::ToUtf8(result->buildGuide);
+        for (auto const & cut : result->joints.cuts)
+        {
+            std::string names{};
+            for (size_t i = 0; i < cut.pieces.size(); ++i)
+            {
+                names += (i == 0 ? "" : i + 1 == cut.pieces.size() ? " and " : ", ") + outcome.partNames[cut.pieces[i]];
+            }
+            outcome.notes.push_back(names + " were one part that could not be pushed in, so it was cut.");
+        }
+        if (result->joints.cuts.empty() && result->joints.trimmedVolume > 0.0)
+        {
+            outcome.notes.push_back("A part that could not be pushed in was trimmed inside, where it does not show.");
+        }
         for (auto const & [stage, seconds] : result->stageSeconds)
         {
             outcome.splitSeconds += seconds;

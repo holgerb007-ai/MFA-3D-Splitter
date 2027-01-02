@@ -103,6 +103,7 @@ Common options:
 | `--lay-flat` | Rest each piece on its largest flat face, for printing without supports |
 | `--visible-side-up` | Turn each piece so the model's outside faces up and the walls, pegs and pockets face the bed. Turn on supports in the slicer |
 | `--printer <name>` | Make the output for this Bambu Lab printer, for example `P1P` or `"H2D Pro"`, when the project was made for another one. See below |
+| `--scale <factor>` | Size of the output relative to the model (default 1). Pegs and clearance stay in mm, so a bigger model has room for more pegs |
 | `--max-colors 1-16` | Merge the least-used colors into their nearest until at most this many remain |
 | `--max-plates 1-36` | The most plates to use (36 is the slicers' limit). If more are needed, the output is assembled instead |
 | `--min-thickness <mm>` | Color regions thinner than this join a neighbor (default 1, 0 = off) |
@@ -110,6 +111,8 @@ Common options:
 | `--no-refine` | Skip the border refinement step (faster) |
 | `--clearance <mm>` | Gap between the assembled parts (default 0 = off) |
 | `--pegs` | Add square pegs and matching pockets between the parts |
+| `--cut-stuck` | Free parts that cannot be pushed in: cut them, and trim inside what catches |
+| `--guide` | Also write a build guide with a picture of every step |
 | `--check-assembly` | Only warn about parts that cannot be pushed together |
 
 Run `Mfa3dSplitter` with no valid arguments to print the full list. `Mfa3dSplitter --meshes model.3mf` lists the
@@ -146,6 +149,28 @@ modeled, or follows `--lay-flat` when that is given too.
 You get a warning when no peg fits on a wall, when a peg had to be made smaller, when the clearance breaks a thin piece
 apart, and when a piece cannot be pushed in at all, for example a band that runs around the model. The check moves one
 piece at a time in a straight line, and it ignores anything that catches by less than the clearance plus 3/4 of a voxel.
+
+With `--cut-stuck` such a piece is freed instead. The tool compares cuts along one or two planes, through the piece or
+through the one it catches on, and takes off inside what still catches. It picks what shows least on the outside, and
+puts pegs on the cuts where there is room. Nothing changes when no way is found.
+
+### Build guide
+
+`--guide` writes a page next to the output, `my_painted_model_split_guide.html`, with a picture of every step: the next
+piece in its full color, an arrow for the way it goes in, the plate it is on and how many pegs hold it. The pictures
+are in the file, and any browser shows and prints it.
+
+### Fit test
+
+How tight the pegs sit depends on the printer and the filament. This writes a small plate to print once per filament,
+in about 20 minutes: a bar with a pocket for each clearance from 0.10 to 0.30 mm, and two handles with a peg.
+
+```sh
+build/executables/cli/Mfa3dSplitter --fit-test --printer P1P --output fit_test.3mf
+```
+
+Push a peg into each pocket, and use the number next to the one that holds it best as `--clearance`. It takes
+`--peg-size`, `--peg-length` and `--pocket-wall` too.
 
 ## Use it as a library
 

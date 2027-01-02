@@ -4,6 +4,7 @@
 #include "BufferTracker.hpp"
 #include "MeshLoader.hpp"
 #include "RenderTypes.hpp"
+#include "SettingsStore.hpp"
 #include "SplitJob.hpp"
 #include "Time.hpp"
 #include "WebViewContainer.hpp"
@@ -46,7 +47,8 @@ class GuiApp
 {
 public:
     // scriptFile: optional test script (see RunScriptStep); empty for normal use.
-    explicit GuiApp(std::string initialFile = {}, std::string const & scriptFile = {});
+    explicit GuiApp(std::string initialFile = {}, std::string const & scriptFile = {},
+                    std::string const & settingsFile = {});
 
     ~GuiApp();
 
@@ -97,8 +99,11 @@ private:
         size_t colorCount = 0;
         size_t partCount = 0;
         size_t pegCount = 0;
+        std::string guidePath{};        // UTF-8, next to outputPath; empty without a build guide
+        std::vector<std::string> notes{};
         std::vector<std::string> warnings{};
         double seconds = 0.0;
+        glm::vec3 size{0.0f};           // mm, of the parts put together
     };
 
     void Update(float deltaTime);
@@ -148,6 +153,15 @@ private:
 
     void SaveSplitAs();
 
+    // Shows the build guide in the browser.
+    void OpenGuide();
+
+    void SaveSplitTo(std::string const & path);
+
+    // Asks for a 3MF to write, suggesting `suggested`. False when that failed (the status says why); an empty `path`
+    // means the user cancelled.
+    bool AskForSavePath(std::string const & title, std::string const & suggested, std::string & path);
+
     [[nodiscard]]
     bool IsSplitRunning() const;
 
@@ -196,6 +210,21 @@ private:
 
     void StepPrinter(int step);
 
+    void StepScale(int step);
+
+    // "Remember" and "Defaults": the settings survive a restart only while the first is on.
+    void ToggleRemember();
+
+    void ResetSettings();
+
+    // Writes the settings when they are remembered and have changed.
+    void KeepSettings();
+
+    // Asks where to put the fit test plate for the chosen printer, and writes it there.
+    void SaveFitTestAs();
+
+    void WriteFitTestTo(std::string const & path);
+
     // Lays a shown split out again with the current settings; otherwise they only count for the next split.
     void RelayoutSplit();
     // Loaded part coordinates -> the current view's (model or plate) coordinates.
@@ -238,7 +267,7 @@ private:
 
     // Runs script commands, one per frame, through the same paths as the user: "click <element id>" moves the mouse
     // to the element's center and clicks it, "key <right|left|i|h|esc|f5>", "open <path>", "wait <frames>",
-    // "waitsplit", "shot <png path>", "dump" (logs the inspection state), "quit". Lines starting with # are ignored.
+    // "waitsplit", "save <path>" (the split), "fittest <path>", "shot <png path>", "dump" (logs the inspection state), "quit". Lines starting with # are ignored.
     void RunScriptStep();
 
     void ClickElement(std::string const & id);
@@ -295,6 +324,11 @@ private:
 
     // Split
     SplitSettings _splitSettings{};
+    SettingsStore _settingsStore;
+    bool _rememberSettings = false;
+    glm::vec3 _splitSize{0.0f};         // mm, what the running split will measure
+    SplitSettings _keptSettings{};      // What the settings file holds while they are remembered
+    glm::vec3 _sourceSize{0.0f};        // mm, of the model to split
     std::shared_ptr<SplitJob> _splitJob{};
     std::string _splitSourcePath{};     // The last 3MF opened by the user: what "Split by color" splits
     SplitSummary _splitSummary{};
