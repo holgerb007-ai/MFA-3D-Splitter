@@ -14,7 +14,8 @@ namespace mfa::File
     {
         if (MFA_VERIFY(std::filesystem::exists(path)))
 		{
-            std::ifstream file(path, std::ios::binary);
+            // As a path and not as text: MinGW opens text in the system's code page, and fails on an umlaut.
+            std::ifstream file(std::filesystem::path(path), std::ios::binary);
 			std::string line{};
 			
             /*std::string data {};

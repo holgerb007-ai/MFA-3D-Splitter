@@ -10,6 +10,10 @@
 #include <string.h>
 #include <zip.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 enum
 {
     MAX_PAINT_CODE = 1 << 20 // characters in one triangle's paint; real ones have a few thousand at most
@@ -485,6 +489,45 @@ static void prepend_transform(double total[4][3], sLib3MFTransform local)
     memcpy(total, product, sizeof(product));
 }
 
+// lib3mf built with MinGW cannot open a path that has an umlaut in it, so it gets the data. `path` is UTF-8.
+static unsigned char *read_whole_file(const char *path, size_t *size)
+{
+#ifdef _WIN32
+    wchar_t wide[4096];
+    FILE *file = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 4096) > 0 ? _wfopen(wide, L"rb") : NULL;
+#else
+    FILE *file = fopen(path, "rb");
+#endif
+    unsigned char *data = NULL;
+    size_t used = 0, capacity = 0;
+    if (!file)
+        return NULL;
+    for (;;)
+    {
+        if (used == capacity)
+        {
+            capacity = capacity ? capacity * 2 : 1 << 20;
+            unsigned char *larger = realloc(data, capacity);
+            if (!larger)
+                break;
+            data = larger;
+        }
+        const size_t count = fread(data + used, 1, capacity - used, file);
+        used += count;
+        if (count == 0)
+        {
+            if (ferror(file))
+                break;
+            fclose(file);
+            *size = used;
+            return data;
+        }
+    }
+    fclose(file);
+    free(data);
+    return NULL;
+}
+
 bool load_painted_mesh(const char *path, PaintedMesh *mesh)
 {
     Lib3MF_Model model = NULL;
@@ -496,6 +539,8 @@ bool load_painted_mesh(const char *path, PaintedMesh *mesh)
     Lib3MF_PackagePart part = NULL;
     sLib3MFPosition *points = NULL;
     zip_t *archive = NULL;
+    unsigned char *package = NULL;
+    size_t package_size = 0;
     const char *error = NULL;
     bool ok = false, flag;
     double transform[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}};
@@ -525,7 +570,13 @@ bool load_painted_mesh(const char *path, PaintedMesh *mesh)
     error = NULL;
     CHECK(lib3mf_createmodel(&model));
     CHECK(lib3mf_model_queryreader(model, "3mf", &reader));
-    CHECK(lib3mf_reader_readfromfile(reader, path));
+    error = "Could not read the 3MF";
+    if (!(package = read_whole_file(path, &package_size)))
+        goto done;
+    error = NULL;
+    CHECK(lib3mf_reader_readfrombuffer(reader, package_size, package));
+    free(package);
+    package = NULL;
     CHECK(lib3mf_model_getunit(model, &unit));
     CHECK(lib3mf_model_getbuilditems(model, &items));
     CHECK(lib3mf_builditemiterator_movenext(items, &flag));
@@ -650,6 +701,7 @@ done:
     if (archive)
         zip_discard(archive);
     free(points);
+    free(package);
     Lib3MF_Base handles[] = {part, component, object, item, items, reader, model};
     for (size_t i = 0; i < sizeof(handles) / sizeof(handles[0]); ++i)
         if (handles[i])

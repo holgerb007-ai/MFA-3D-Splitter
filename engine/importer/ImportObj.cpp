@@ -1,5 +1,6 @@
 #include "ImportObj.hpp"
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -21,7 +22,7 @@ namespace mfa::Importer
             return false;
         }
 
-        std::ifstream ifs(path);
+        std::ifstream ifs{std::filesystem::path(path)};
         std::string content(
             (std::istreambuf_iterator<char>(ifs)),
             (std::istreambuf_iterator<char>())

@@ -1,3 +1,4 @@
+#include "split/FileAccess.hpp"
 #include "BedrockPath.hpp"
 #include "GuiApp.hpp"
 #include "LogicalDevice.hpp"
@@ -10,6 +11,7 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace mfa;
 
@@ -72,16 +74,17 @@ int main(int argc, char *argv[])
         std::string initialFile{};
         std::string settingsFile{};
         std::string scriptFile{};
-        for (int i = 1; i < argc; ++i)
+        auto const arguments = mfa::split::Utf8Arguments(argc, argv);
+        for (size_t i = 1; i < arguments.size(); ++i)
         {
-            std::string const arg = argv[i];
-            if (arg == "--script" && i + 1 < argc)
+            auto const &arg = arguments[i];
+            if (arg == "--script" && i + 1 < arguments.size())
             {
-                scriptFile = argv[++i];
+                scriptFile = arguments[++i];
             }
-            else if (arg == "--settings" && i + 1 < argc)
+            else if (arg == "--settings" && i + 1 < arguments.size())
             {
-                settingsFile = argv[++i];
+                settingsFile = arguments[++i];
             }
             else if (initialFile.empty())
             {

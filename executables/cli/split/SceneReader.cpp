@@ -1,5 +1,7 @@
 #include "SceneReader.hpp"
 
+#include "FileAccess.hpp"
+
 #include <lib3mf_implicit.hpp>
 
 #include <limits>
@@ -315,7 +317,7 @@ namespace mfa::split
         const auto wrapper = Lib3MF::CWrapper::loadLibrary();
         const auto model = wrapper->CreateModel();
         const auto reader = model->QueryReader("3mf");
-        reader->ReadFromFile(ToUtf8(path));
+        reader->ReadFromBuffer(ReadFileBytes(path));
         return SceneBuilder(model).Build();
     }
 

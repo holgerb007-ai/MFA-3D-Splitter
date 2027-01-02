@@ -1,5 +1,7 @@
 #include "ThreeMfWriter.hpp"
 
+#include "FileAccess.hpp"
+
 #include "Layout.hpp"
 #include "SceneReader.hpp"
 
@@ -530,7 +532,9 @@ namespace mfa::split
         object->SetObjectLevelProperty(resourceId, colorIds.empty() ? 0 : colorIds.front());
         object->SetAllTriangleProperties(properties);
         model->AddBuildItem(object.get(), wrapper->GetIdentityTransform());
-        model->QueryWriter("3mf")->WriteToFile(ToUtf8(path));
+        std::vector<Lib3MF_uint8> bytes;
+        model->QueryWriter("3mf")->WriteToBuffer(bytes);
+        WriteFileBytes(path, bytes);
     }
 
 } // namespace mfa::split

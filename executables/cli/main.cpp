@@ -1,3 +1,4 @@
+#include "split/FileAccess.hpp"
 #include "split/FitTest.hpp"
 #include "split/Printers.hpp"
 #include "split/SceneReader.hpp"
@@ -131,7 +132,7 @@ namespace
                 };
                 if (arg == "--output")
                 {
-                    options.output = std::filesystem::path(std::string(next()));
+                    options.output = std::filesystem::u8path(next());
                 }
                 else if (arg == "--resolution")
                 {
@@ -264,7 +265,7 @@ namespace
                 }
                 else if (!arg.empty() && arg[0] != '-' && !input)
                 {
-                    input = std::filesystem::path(std::string(arg));
+                    input = std::filesystem::u8path(arg);
                 }
                 else
                 {
@@ -562,6 +563,16 @@ namespace
 
 int main(int argc, char **argv)
 {
+    auto arguments = split::Utf8Arguments(argc, argv);
+    std::vector<char *> pointers;
+    for (auto &argument : arguments)
+    {
+        pointers.push_back(argument.data());
+    }
+    pointers.push_back(nullptr);
+    argc = static_cast<int>(arguments.size());
+    argv = pointers.data();
+
     if (argc == 2 && std::string_view(argv[1]) == "--version")
     {
         std::cout << "MFA 3D Splitter " MFA_SPLITTER_VERSION "\n";
@@ -577,7 +588,7 @@ int main(int argc, char **argv)
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--meshes" && argc <= 3)
     {
-        return RunMeshInfo(std::filesystem::path(argc == 3 ? argv[2] : DefaultPath));
+        return RunMeshInfo(std::filesystem::u8path(argc == 3 ? argv[2] : DefaultPath));
     }
     // The default model is a local sample that a downloaded copy does not have: show the help instead.
     const bool noInput = argc == 1 && !std::filesystem::exists(DefaultPath);
@@ -591,7 +602,7 @@ int main(int argc, char **argv)
     }
     if (argc == 2 && argv[1][0] != '-')
     {
-        return RunMeshInfo(std::filesystem::path(argv[1]));
+        return RunMeshInfo(std::filesystem::u8path(argv[1]));
     }
 
     std::cerr << "Splits a color-painted 3MF into one printable part per color region. For example:\n"

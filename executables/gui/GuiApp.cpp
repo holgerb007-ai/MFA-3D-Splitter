@@ -274,14 +274,30 @@ namespace
         return buffer.data();
     }
 
-    // The webview font atlas covers single-byte characters only; keep displayed text ASCII.
+    // The webview font atlas covers ASCII only. Umlauts are spelled out, any other character becomes one question mark.
     std::string ToAscii(std::string const &text)
     {
+        static std::unordered_map<std::string_view, char const *> const spelled{
+            {"\xC3\xA4", "ae"}, {"\xC3\xB6", "oe"}, {"\xC3\xBC", "ue"}, {"\xC3\x9F", "ss"},
+            {"\xC3\x84", "Ae"}, {"\xC3\x96", "Oe"}, {"\xC3\x9C", "Ue"}};
         std::string result{};
         result.reserve(text.size());
-        for (unsigned char c : text)
+        for (size_t i = 0; i < text.size(); ++i)
         {
-            result += (c >= 32 && c < 127) ? static_cast<char>(c) : '?';
+            auto const c = static_cast<unsigned char>(text[i]);
+            if (c < 128)
+            {
+                result += (c >= 32 && c < 127) ? static_cast<char>(c) : '?';
+            }
+            else if (auto const found = spelled.find(std::string_view(text).substr(i, 2)); found != spelled.end())
+            {
+                result += found->second;
+                ++i;
+            }
+            else if ((c & 0xC0) != 0x80)
+            {
+                result += '?';
+            }
         }
         return result;
     }

@@ -4,6 +4,7 @@
 #include "ImportGLTF.hpp"
 #include "color_slices.h"
 #include "split/ColorInput.hpp"
+#include "split/FileAccess.hpp"
 #include "split/Split.hpp"
 
 #include <lib3mf_implicit.hpp>
@@ -444,7 +445,7 @@ namespace
         auto const model = wrapper->CreateModel();
         auto const reader = model->QueryReader("3mf");
         reader->SetStrictModeActive(false);
-        reader->ReadFromFile(path);
+        reader->ReadFromBuffer(mfa::split::ReadFileBytes(std::filesystem::u8path(path)));
 
         ThreeMfLoader loader{.model = model, .mesh = mesh, .unitScale = UnitToMillimeters(model->GetUnit())};
 
