@@ -3,6 +3,7 @@
 #include "LogicalDevice.hpp"
 
 #include <SDL2/SDL.h>
+#include <stb_image.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,27 @@ static void ShowError(char const *reason)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MFA 3D Splitter could not continue", text.c_str(), nullptr);
 }
 
+// Windows takes the window's icon from the program file.
+static void SetWindowIcon()
+{
+#if !defined(_WIN32)
+    int width = 0;
+    int height = 0;
+    auto *pixels = stbi_load(Path::Get("icon/128.png").c_str(), &width, &height, nullptr, 4);
+    if (pixels == nullptr)
+    {
+        return;
+    }
+    auto *icon = SDL_CreateRGBSurfaceWithFormatFrom(pixels, width, height, 32, width * 4, SDL_PIXELFORMAT_RGBA32);
+    if (icon != nullptr)
+    {
+        SDL_SetWindowIcon(LogicalDevice::GetWindow(), icon);
+        SDL_FreeSurface(icon);
+    }
+    stbi_image_free(pixels);
+#endif
+}
+
 int main(int argc, char *argv[])
 {
     // Unbuffered log output, so messages are not lost if the app is closed or crashes.
@@ -44,6 +66,7 @@ int main(int argc, char *argv[])
     {
         device = LogicalDevice::Init(params);
         auto path = Path::Init();
+        SetWindowIcon();
 
         // MfaGui [mesh file] [--script commands.txt]
         std::string initialFile{};

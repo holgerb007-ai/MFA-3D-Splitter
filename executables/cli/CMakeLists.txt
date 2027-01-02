@@ -66,5 +66,8 @@ else()
 endif()
 
 add_executable(${EXECUTABLE} ${EXECUTABLE_RESOURCES})
+if(WIN32)
+    target_sources(${EXECUTABLE} PRIVATE "${PROJECT_BINARY_DIR}/app.rc")
+endif()
 target_link_libraries(${EXECUTABLE} PRIVATE MfaSplit)
 target_compile_definitions(${EXECUTABLE} PRIVATE MFA_SPLITTER_VERSION="${MFA_3D_Splitter_VERSION}")

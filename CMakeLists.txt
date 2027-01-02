@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 # The version is shown in the gui and by Mfa3dSplitter --version.
-project(MFA_3D_Splitter VERSION 0.2.7 LANGUAGES C CXX)
+project(MFA_3D_Splitter VERSION 0.2.8 LANGUAGES C CXX)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -118,6 +118,10 @@ add_subdirectory(submodules/manifold EXCLUDE_FROM_ALL)
 
 # Defines the MfaSplit library (the split pipeline, used by the cli, the gui and parent projects) and the
 # Mfa3dSplitter executable, which is only built when MFA_BUILD_CLI is on.
+if(WIN32)
+    enable_language(RC)
+    configure_file(executables/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
+endif()
 add_subdirectory(executables/cli)
 if(NOT MFA_BUILD_CLI)
     set_target_properties(Mfa3dSplitter PROPERTIES EXCLUDE_FROM_ALL ON)
